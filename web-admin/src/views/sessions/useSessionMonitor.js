@@ -14,7 +14,8 @@ export const pretty = name => modelLabels.get(name)
   || name?.replace(/^gpt-(\d+(?:\.\d+)?)-([a-z])/i, (_,n,c) => 'GPT-'+n+' '+c.toUpperCase()) || '未知模型';
 export const modelKind = slug => slug.startsWith('gpt-') ? 'chatgpt' : slug.startsWith('deepseek-') ? 'deepseek'
   : slug.startsWith('mimo-') ? 'mimo' : 'unknown';
-export const chosen = r => r?.request?.sent || r?.observed || r?.request?.model || r?.selected;
+// Router 会话空闲时由看板保存 routeModel；请求运行中优先展示真实转发模型。
+export const chosen = r => r?.request?.sent || r?.routeModel || r?.observed || r?.request?.model || r?.selected;
 export const clock = ms => ms ? new Date(ms).toLocaleTimeString('zh-CN',{hour12:false}) : '—';
 export function duration(ms) {
   if (!Number.isFinite(ms) || ms < 0) return '—';

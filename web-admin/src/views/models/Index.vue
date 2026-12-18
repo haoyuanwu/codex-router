@@ -26,21 +26,60 @@
             <el-dropdown-item :disabled="prefixPlatformSaving" @click="handlePrefixPlatform('rebuild')">重算前缀</el-dropdown-item>
           </el-dropdown-menu></template>
         </el-dropdown>
-        <el-popover trigger="click" :width="336" placement="bottom-end">
-          <template #reference><el-button><el-icon class="mr-1"><Setting/></el-icon>默认模型</el-button></template>
-          <div class="space-y-3">
-            <div class="text-sm font-semibold text-primary">通用配置默认模型</div>
-            <el-select v-model="codexDefaultModel" filterable :loading="codexModelLoading" placeholder="选择模型">
-              <el-option v-for="m in codexModelOptions" :key="m.slug" :value="m.slug" :label="(m.displayName || m.slug)+' ('+m.slug+')'"/>
-            </el-select>
-            <el-button type="primary" :loading="codexModelSaving" :disabled="!codexDefaultModel" @click="handleSetCodexDefault">保存默认模型</el-button>
-          </div>
-        </el-popover>
         <el-button @click="openGroupManage"><el-icon class="mr-1"><Files/></el-icon>分组管理</el-button>
         <el-button @click="showVendorPreset = true"><el-icon class="mr-1"><Connection/></el-icon>接入厂商</el-button>
         <el-button type="primary" @click="openAddModal"><el-icon class="mr-1"><Plus/></el-icon>添加模型</el-button>
       </div>
     </div>
+
+    <!-- 外部模型服务：使用 Ollama 风格开关发现并导入，不经过反向代理。 -->
+    <el-card shadow="never" class="external-model-card">
+      <div class="flex items-start justify-between gap-3 flex-wrap">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <el-icon class="text-primary"><Connection /></el-icon>
+            <h3 class="font-semibold text-primary">外部模型（Ollama）</h3>
+            <el-tag size="small" :type="externalEnabled ? 'success' : 'info'" effect="plain">
+              {{ externalEnabled ? '已开启' : '已关闭' }}
+            </el-tag>
+          </div>
+          <p class="text-xs text-secondary mt-1 max-w-3xl">
+            直接读取 Ollama 的模型清单并一键加入本地模型列表。外部模型使用直连地址，不读取或使用软件中的反向代理配置。
+          </p>
+        </div>
+        <el-switch
+          v-model="externalEnabled"
+          inline-prompt
+          active-text="开"
+          inactive-text="关"
+          @change="handleExternalToggle"
+        />
+      </div>
+      <div v-if="externalEnabled" class="mt-3 space-y-3">
+        <div class="flex items-end gap-2 flex-wrap">
+          <el-form-item label="服务地址" class="mb-0 external-url-field">
+            <el-input v-model="externalBaseUrl" class="font-mono" placeholder="http://127.0.0.1:11434" @keyup.enter="discoverExternal" />
+          </el-form-item>
+          <el-button :loading="externalDiscovering" @click="discoverExternal">刷新模型</el-button>
+          <el-button type="primary" :disabled="!externalSelected.length" :loading="externalImporting" @click="importSelectedExternal">
+            一键加入模型列表
+          </el-button>
+        </div>
+        <el-alert v-if="externalRefreshRequired" type="warning" :closable="false" show-icon>
+          <template #title>新模型已写入。请先关闭再重新打开“外部模型”开关，刷新后才会显示。</template>
+          <el-button size="small" type="warning" plain class="mt-2" @click="toggleExternalToRefresh">立即重新开关</el-button>
+        </el-alert>
+        <el-empty v-if="!externalDiscovering && !externalModels.length" description="暂无发现的模型，请确认 Ollama 已启动" :image-size="56" />
+        <div v-else class="external-model-list">
+          <el-checkbox-group v-model="externalSelected" class="flex flex-wrap gap-2">
+            <el-checkbox v-for="model in externalModels" :key="model.name" :label="model.name" border>
+              <span class="font-mono">{{ model.name }}</span>
+              <span v-if="model.size" class="text-xs text-secondary ml-1">{{ formatExternalSize(model.size) }}</span>
+            </el-checkbox>
+          </el-checkbox-group>
+        </div>
+      </div>
+    </el-card>
 
     <!-- 按分组展示卡片流（统一异步状态：骨架 / 错误重试 / 内容） -->
     <AsyncContainer
@@ -124,7 +163,7 @@
             <!-- 模型信息：名称行 + 规格行（轻量文字，不再用带框标签） -->
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-2 min-w-0">
-                <span class="font-semibold text-primary text-sm truncate">{{ m.displayName || m.slug }}</span>
+                <button type="button" class="model-name-link font-semibold text-primary text-sm truncate" :title="'编辑模型 · '+m.slug" @click="openEdit(m)">{{ m.displayName || m.slug }}</button>
                 <span class="text-xs text-secondary font-mono truncate">{{ m.slug }}</span>
                 <el-tag v-if="isAccountManaged(m)" size="small" effect="plain" type="warning" class="text-3xs shrink-0">账号自带</el-tag>
                 <el-tag v-if="isWebPoolModel(m)" size="small" effect="plain" type="danger" class="text-3xs shrink-0">网页池</el-tag>
@@ -590,7 +629,7 @@ my-model=real-vendor-name"
             placeholder="留空 = 跟随默认策略；例如 560000 或 560k"
             class="font-mono"
           />
-          <div class="text-xs text-secondary mt-1">上下文用到这个数字时，客户端自动压缩历史（防止长任务撞上游上限）。留空表示不设置；官方模型按 Codex 默认策略，不在此修改</div>
+          <div class="text-xs text-secondary mt-1">上下文用到这个数字时，客户端自动压缩历史（防止长任务撞上游上限）。留空表示不设置。</div>
         </el-form-item>
         <template v-if="!editForm.officialLimited">
                 <el-form-item label="输入模态">
@@ -667,8 +706,9 @@ import {
   getRequestLogDetail,
 } from '../../api/models.js';
 import { getSystemConfig } from '../../api/system.js';
-import { getCodexDefaultModel, setCodexDefaultModel, createChannelKey, listChannelKeys, revokeChannelKey, revokeChannelKeysByTarget } from '../../api/channelKeys.js';
+import {createChannelKey, listChannelKeys, revokeChannelKey, revokeChannelKeysByTarget } from '../../api/channelKeys.js';
 import { prefixModelPlatform } from '../../api/models.js';
+import { discoverExternalModels, importExternalModels } from '../../api/external-models.js';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import AsyncContainer from '../../components/AsyncContainer.vue';
 import ChannelKeyPoolDialog from '../../components/ChannelKeyPoolDialog.vue';
@@ -680,7 +720,7 @@ const { isMobile } = useBreakpoint();
 const loading = ref(true);
 const loadError = ref('');
 
-// ---- 密钥池 / 厂商预设 / Codex 默认模型 ----
+// ---- 密钥池 / 厂商预设 ----
 const showKeyPool = ref(false);
 const keyPoolTarget = ref('');
 // 每个接口通道在密钥池中的 key 数（用于「密钥未配置」误报修正与「密钥池 N 把」展示）
@@ -713,10 +753,6 @@ async function loadPoolKeyCounts() {
 }
 
 const showVendorPreset = ref(false);
-const codexModelLoading = ref(false);
-const codexModelSaving = ref(false);
-const codexModelOptions = ref([]);
-const codexDefaultModel = ref('');
 
 const showAddModal = ref(false);
 // 批量测速用 Set 支持并发各自转圈（不可变替换触发响应式）
@@ -726,6 +762,73 @@ const form = ref({ vendor: '', apiBase: '', keysText: '', modelsText: '', group:
 const showGroupManage = ref(false);
 // 添加模型长事务防重复提交
 const saving = ref(false);
+
+// ---- 外部模型（Ollama 风格开关） ----
+const externalEnabled = ref(localStorage.getItem('codex-router.external-enabled') === '1');
+const externalBaseUrl = ref(localStorage.getItem('codex-router.external-url') || 'http://127.0.0.1:11434');
+const externalModels = ref([]);
+const externalSelected = ref([]);
+const externalDiscovering = ref(false);
+const externalImporting = ref(false);
+const externalRefreshRequired = ref(false);
+
+function formatExternalSize(value) {
+  const size = Number(value);
+  if (!Number.isFinite(size) || size <= 0) return '';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let current = size;
+  let index = 0;
+  while (current >= 1024 && index < units.length - 1) { current /= 1024; index += 1; }
+  return `${current.toFixed(current >= 10 || index === 0 ? 0 : 1)} ${units[index]}`;
+}
+
+async function discoverExternal() {
+  externalDiscovering.value = true;
+  externalRefreshRequired.value = false;
+  localStorage.setItem('codex-router.external-url', externalBaseUrl.value.trim());
+  try {
+    const result = await discoverExternalModels(externalBaseUrl.value.trim(), { skipGlobalError: true });
+    externalModels.value = Array.isArray(result?.models) ? result.models : [];
+    externalSelected.value = externalModels.value.map((model) => model.name);
+    if (!externalModels.value.length) ElMessage.warning('外部服务没有返回可用模型');
+  } catch (error) {
+    externalModels.value = [];
+    externalSelected.value = [];
+    ElMessage.error(error?.response?.data?.error?.message || error?.message || '外部模型服务连接失败');
+  } finally { externalDiscovering.value = false; }
+}
+
+async function handleExternalToggle(enabled) {
+  localStorage.setItem('codex-router.external-enabled', enabled ? '1' : '0');
+  if (enabled) await discoverExternal();
+  else {
+    externalModels.value = [];
+    externalSelected.value = [];
+  }
+}
+
+async function toggleExternalToRefresh() {
+  externalEnabled.value = false;
+  localStorage.setItem('codex-router.external-enabled', '0');
+  externalModels.value = [];
+  externalSelected.value = [];
+  await new Promise((resolve) => setTimeout(resolve, 180));
+  externalEnabled.value = true;
+  await handleExternalToggle(true);
+}
+
+async function importSelectedExternal() {
+  if (!externalSelected.value.length || externalImporting.value) return;
+  externalImporting.value = true;
+  try {
+    const result = await importExternalModels(externalBaseUrl.value.trim(), externalSelected.value, { skipGlobalError: true });
+    externalRefreshRequired.value = result?.toggleRequired === true;
+    ElMessage.success(result?.message || `已加入 ${externalSelected.value.length} 个外部模型`);
+    if (!externalRefreshRequired.value) await loadModels();
+  } catch (error) {
+    ElMessage.error(error?.response?.data?.error?.message || error?.message || '外部模型导入失败');
+  } finally { externalImporting.value = false; }
+}
 
 function syncVendorGroup() {
   // 分组默认跟随厂商名称（用户选过分组就不覆盖）
@@ -1967,33 +2070,6 @@ function switchToManual() {
   showAddModal.value = true;
 }
 
-// ---- Codex 默认启动模型 ----
-async function loadCodexDefaultModel() {
-  codexModelLoading.value = true;
-  try {
-    const res = await getCodexDefaultModel({ skipGlobalError: true });
-    codexModelOptions.value = Array.isArray(res?.models) ? res.models : [];
-    codexDefaultModel.value = typeof res?.current === 'string' ? res.current : '';
-  } catch { /* 请求拦截器统一提示 */ } finally {
-    codexModelLoading.value = false;
-  }
-}
-
-async function handleSetCodexDefault() {
-  if (!codexDefaultModel.value) return;
-  codexModelSaving.value = true;
-  try {
-    const res = await setCodexDefaultModel(codexDefaultModel.value);
-    ElMessage.success(
-      res?.changed === false
-        ? '当前已是该默认模型'
-        : '已写入 Codex config.toml（已自动备份）；重启 Codex 后新会话生效',
-    );
-  } catch { /* 拦截器提示 */ } finally {
-    codexModelSaving.value = false;
-  }
-}
-
 // 厂商预设接入成功后刷新模型列表（新通道/新模型进 catalog）
 function onVendorActivated() {
   loadModels();
@@ -2045,6 +2121,14 @@ async function consumeRouteIntents() {
     try { await modelsReady; } catch { /* 加载失败时不测速，错误提示由 loadModels 负责 */ }
     handleTestAll();
   }
+  if (typeof route.query?.model === 'string' && route.query.model) {
+    const slug = route.query.model;
+    try { await modelsReady; } catch { /* loadModels 已给出错误提示 */ }
+    const model = allModels.value.find(item => item.slug === slug);
+    router.replace({ query: { ...route.query, model: undefined } });
+    if (model) openEdit(model);
+    else ElMessage.warning(`模型 ${slug} 不在当前目录中，请先添加或刷新模型列表`);
+  }
 }
 
 // 模型清单就绪信号：onMounted 发起、首次加载结束（无论成败）后 resolve
@@ -2056,8 +2140,8 @@ onMounted(() => {
   loadMenu();
   loadModels().finally(resolveModelsReady);
   refreshVendorGroups();
-  loadCodexDefaultModel();
   consumeRouteIntents();
+  if (externalEnabled.value) discoverExternal();
 });
 
 // 已在模型页时 query 再变化（顶栏重复点击）也要响应
@@ -2073,7 +2157,15 @@ onUnmounted(() => {
   display:flex; align-items:center; gap:10px; flex-wrap:wrap;
 }
 .general-heading h2 { font-size:20px; font-weight:620; letter-spacing:.02em; }
+.model-name-link { min-width:0; max-width:18rem; text-align:left; background:transparent; border:0; padding:0; cursor:pointer; }
+.model-name-link:hover,.model-name-link:focus-visible { color:var(--accent-primary); text-decoration:underline; text-underline-offset:3px; }
+.model-name-link:focus-visible { outline:2px solid var(--accent-primary); outline-offset:2px; border-radius:3px; }
 .general-bar { justify-content:space-between; margin-top:32px; margin-bottom:-8px; }
+.external-model-card { margin-top:24px; border:1px solid color-mix(in srgb, var(--accent-primary) 24%, var(--border-muted)); }
+.external-url-field { min-width: min(100%, 420px); flex:1; }
+.external-url-field :deep(.el-form-item__label) { padding-bottom:4px; }
+.external-model-list { max-height:220px; overflow:auto; padding:4px 0; }
+.external-model-list :deep(.el-checkbox.is-bordered) { margin:0; }
 .general-heading span,.group-fold span { color:var(--text-secondary); font-size:13px; }
 .general-tools { gap:8px; }
 .general-tools :deep(.el-button) { margin-left:0; min-height:36px; padding-inline:12px; font-size:13px; }

@@ -66,19 +66,6 @@
       </template>
 
       <div v-if="getAccounts(platform.provider).length > 0" class="space-y-3">
-        <!-- ChatGPT 平台：显示 Codex 当前登录身份（一键切换的对照） -->
-        <div v-if="platform.provider === 'openai'" class="text-xs text-secondary">
-          <span v-if="codexIdentity.isolated" class="pool-hint">
-            <el-icon><Switch/></el-icon>Router 会话可在「会话监控」里单独选账号。OpenAI 直连沿用桌面端登录账号。
-          </span>
-          <template v-else>
-          Codex 桌面端当前登录
-          <span :class="codexIdentity.loggedIn ? 'text-success font-medium' : 'text-danger'">
-            {{ codexIdentity.loggedIn ? (codexIdentity.email || '已登录（未识别邮箱）') : '未登录' }}
-          </span>
-          <span v-if="codexIdentity.lastRefresh"> · 登录态刷新于 {{ formatQuotaReset(Date.parse(codexIdentity.lastRefresh) || 0) }}</span>
-          </template>
-        </div>
         <div v-for="acc in getAccounts(platform.provider)" :key="acc.id" class="account-item">
           <div class="flex items-center justify-between flex-wrap gap-2">
             <div class="min-w-0">
@@ -231,19 +218,6 @@
           </div>
 
           <div class="mt-3 flex items-center justify-end gap-2 flex-wrap">
-            <el-tag v-if="platform.provider === 'openai' && isCodexCurrent(acc)" type="success" size="small" effect="dark" class="shrink-0">
-              Codex 当前登录
-            </el-tag>
-            <el-button
-              v-else-if="platform.provider === 'openai' && !codexIdentity.isolated"
-              size="small"
-              type="warning"
-              plain
-              :loading="switchingId === acc.id"
-              @click="handleSwitchCodex(acc)"
-            >
-              切换 Codex 到此账号
-            </el-button>
             <el-button
               v-if="platform.provider === 'google'"
               size="small"
@@ -337,7 +311,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue';
 import ProxyConfigEditor from '../../components/ProxyConfigEditor.vue';
-import { listAccounts, deleteAccount, fetchAccountModels, testAccountModel, setupGoogleChannel, setAccountPriority, setAccountProxy, switchCodexAccount, getCodexAuthIdentity, getAccountQuota } from '../../api/accounts.js';
+import { listAccounts, deleteAccount, fetchAccountModels, testAccountModel, setupGoogleChannel, setAccountPriority, setAccountProxy, getAccountQuota } from '../../api/accounts.js';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import OAuthDialog from './components/OAuthDialog.vue';
 import WebAccountImportDialog from './components/WebAccountImportDialog.vue';
@@ -605,34 +579,6 @@ async function handleSetPriority(acc, value) {
   }
 }
 
-// ---- Codex 登录账号一键切换（ChatGPT 平台）----
-const codexIdentity = ref({ loggedIn: false, email: '', chatgptAccountId: '' });
-async function loadCodexIdentity() {
-  try { codexIdentity.value = await getCodexAuthIdentity(); } catch { /* 静默：身份展示非关键 */ }
-}
-function isCodexCurrent(acc) {
-  const bound = acc.metadata?.chatgptAccountId;
-  return Boolean(codexIdentity.value.chatgptAccountId && bound && codexIdentity.value.chatgptAccountId === bound);
-}
-const switchingId = ref('');
-async function handleSwitchCodex(acc) {
-  try {
-    await ElMessageBox.confirm(
-      `将把 Codex 桌面端切换为 ${acc.email || acc.alias} 的登录态：自动退出当前登录并重启桌面端（原登录自动备份，切回只需再点一次）。继续？`,
-      '切换 Codex 登录账号',
-      { confirmButtonText: '切换并重启', cancelButtonText: '取消', type: 'warning' },
-    );
-  } catch { return; }
-  switchingId.value = acc.id;
-  try {
-    const res = await switchCodexAccount(acc.id);
-    ElMessage.success(res.message || '已切换并重启桌面端');
-    await loadCodexIdentity();
-  } catch { /* 错误提示由请求拦截器统一处理 */ } finally {
-    switchingId.value = '';
-  }
-}
-
 async function handleFetchModels(acc) {
   fetchingModelsId.value = acc.id;
   try {
@@ -694,7 +640,6 @@ async function loadAllAccounts() {
 
 onMounted(() => {
   loadAllAccounts();
-  loadCodexIdentity();
   // ChatGPT 账号自动拉取一次真实额度（谷歌等点击刷新即可）；
   // chatgpt-web 模板只消费本地周计数、不消费 quotaData，不再对其发起无效拉取；
   // Copilot 快照拉取走 api.github.com（与代理无关），同样首屏自动加载

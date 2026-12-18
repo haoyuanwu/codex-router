@@ -48,6 +48,8 @@ import { ResponseToolHistoryStore } from './lib/response-history.mjs';
 import { RequestBudget } from './lib/request-budget.mjs';
 import { createRequestLogStore } from './lib/request-log.mjs';
 import { createSessionAccounts } from './lib/session-accounts.mjs';
+import { createSessionModels, ROUTER_MODEL_SLUG } from './lib/session-models.mjs';
+import { OFFICIAL_MODEL_SLUGS } from './lib/codex-desktop-config.mjs';
 import {
   configureConnectionPool,
   rawHttpsRequest,
@@ -757,9 +759,24 @@ const claudeDesktopManager = createClaudeDesktopManager({
   flog,
 });
 
+// 路由模型目录实时读取：看板新增模型后，统一「路由」入口下一次请求即可使用。
+// 不把第三方模型写进 Codex 选择器，避免桌面端缓存目录成为第二套模型管理。
+const routeModelCatalog = () => readLiveCatalogModels()
+  .filter((entry) => entry?.slug && entry.slug !== ROUTER_MODEL_SLUG && !OFFICIAL_MODEL_SLUGS.includes(entry.slug))
+  .map((entry) => ({
+    slug: entry.slug,
+    displayName: entry.display_name || entry.slug,
+    contextWindow: Number(entry.context_window) > 0 ? Math.floor(Number(entry.context_window)) : null,
+  }));
+const sessionModels = createSessionModels(process.env.ROUTER_MENU_DIR, {
+  models: routeModelCatalog,
+  defaultModel: () => cfg.route?.defaultModel || routeModelCatalog()[0]?.slug || '',
+});
 const sessionAccounts = createSessionAccounts(process.env.ROUTER_MENU_DIR, authManager);
 const adminHandler = createAdminHandler({
   sessionAccounts,
+  sessionModels,
+  routeModels: routeModelCatalog,
   requestLog,
   claudeDesktop: claudeDesktopManager,
   webpoolNative,
@@ -801,6 +818,8 @@ let routerHandler;
 try {
   routerHandler = createRouterHandler({
     sessionAccounts,
+    sessionModels,
+    routeDefaultModel: () => cfg.route?.defaultModel || routeModelCatalog()[0]?.slug || '',
     requestLog,
     config: cfg,
     targets: TARGETS,

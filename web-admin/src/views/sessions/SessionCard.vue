@@ -12,7 +12,16 @@
           </span>
         </span>
         <span class="cell">
-          <strong :title="chosen(row)">{{ pretty(chosen(row)) }}</strong>
+          <span v-if="row.provider==='codex-router'"
+            class="model-link"
+            role="button"
+            tabindex="0"
+            :title="'点击选择厂商模型 · '+chosen(row)"
+            @click.stop="emit('choose-model', row.id)"
+            @keydown.enter.stop="emit('choose-model', row.id)"
+            @keydown.space.prevent.stop="emit('choose-model', row.id)"
+          ><strong>{{ pretty(chosen(row)) }}</strong></span>
+          <strong v-else :title="chosen(row)">{{ pretty(chosen(row)) }}</strong>
           <small class="channel" :title="info.channel">{{ info.channel }}</small>
         </span>
         <span class="cell actual-node">
@@ -101,7 +110,7 @@ const props = defineProps({
   selected:Boolean, open:Boolean, nodes:Array, canChoose:Boolean, hidden:Boolean, offline:Boolean,
   branchLabel:String, origin:String,
 });
-const emit=defineEmits(['pin','toggle','log','refresh','origin']);
+const emit=defineEmits(['pin','toggle','log','refresh','origin','choose-model']);
 const rendered=ref(false);
 watch(()=>props.open,open=>{if(open) rendered.value=true;},{immediate:true});
 const highlight=ref('');
@@ -152,6 +161,9 @@ const parts=computed(()=>categories.flatMap(([key,name,color])=>{
 }
 .cell { min-width:0; display:flex; flex-direction:column; gap:6px; line-height:1.35; }
 .cell strong { display:block; font-size:14px; color:#dfefec; font-weight:540; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.model-link { display:block; max-width:100%; border-radius:5px; cursor:pointer; }
+.model-link:hover strong,.model-link:focus-visible strong { color:var(--ice); text-decoration:underline; text-underline-offset:3px; }
+.model-link:focus-visible { outline:2px solid #7afcd7; outline-offset:2px; }
 .summary-name strong { font-size:15px; color:var(--ink); font-weight:600; }
 .cell small { white-space:nowrap; font-size:12px; gap:7px; line-height:16px; min-width:0; color:var(--sub); }
 .cell .channel { display:block; color:var(--tone); overflow:hidden; text-overflow:ellipsis; }

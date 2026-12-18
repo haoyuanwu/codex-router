@@ -94,7 +94,7 @@ const menuGroups = [
   },
   {
     title: '路由管理',
-    items: [{ index: '/models', label: '模型与分组', icon: FolderOpened }],
+    items: [{ index: '/models', label: '模型管理与分组', icon: FolderOpened }],
   },
   {
     title: '账号与凭证',

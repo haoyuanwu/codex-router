@@ -64,7 +64,20 @@
             </span>
             <span class="model">
               <span v-if="r.branchLabel" class="branch-label">{{ r.branchLabel }}</span>
-              <i v-if="r.live"></i><span class="model-name">{{ r.model }}</span>
+              <i v-if="r.live"></i>
+              <span
+                v-if="r.provider==='codex-router'"
+                class="model-name model-link"
+                role="button"
+                tabindex="0"
+                draggable="true"
+                title="点击选择厂商模型；也可拖到右侧节点"
+                @click.stop="$emit('choose-model',{id:r.id})"
+                @keydown.enter.stop="$emit('choose-model',{id:r.id})"
+                @keydown.space.prevent.stop="$emit('choose-model',{id:r.id})"
+                @dragstart="beginModelDrag(r.id,$event)"
+              >{{ r.model }}</span>
+              <span v-else class="model-name">{{ r.model }}</span>
               <small v-if="r.closed && r.liveCount>Number(r.live)">{{ r.liveCount-Number(r.live) }} 进行中</small>
               <small v-else-if="r.parallel">+{{ r.parallel }}</small>
               <small v-else-if="r.live && !r.verified">待确认</small>
@@ -76,7 +89,7 @@
         </div>
         <button v-for="n in leaves" :key="n.code" :class="['leaf',n.kind,n.status,{linked:n.active.length,lit:n.lit,small:n.h<59}]"
           :style="{...rect(n.x,n.y,n.w,n.h),'--beam':n.color}" :title="[n.name,...n.used.map(pretty),stateName[n.status]].filter(Boolean).join(' · ')"
-          @mouseenter="hover=n.active[0]?.session||''" @mouseleave="hover=''" @click="openNode(n.code)">
+          @mouseenter="hover=n.active[0]?.session||''" @mouseleave="hover=''" @dragover.prevent @drop.prevent="dropModel(n,$event)" @click="openNode(n.code)">
           <i class="jack"></i>
           <span class="node-top"><el-icon><Connection v-if="n.kind==='direct'"/><Key v-else-if="n.kind==='deepseek' || n.kind==='mimo'"/><User v-else/></el-icon>
             <strong>{{ n.name }}</strong>
@@ -111,7 +124,11 @@
             <BranchToggle v-if="r.descendants" :node="r" @toggle="$emit('toggle-branch',r.id)"/>
           </div>
           <span class="state" :class="{live:r.live}"><i></i>{{ r.state }}</span>
-          <span class="route-column" :title="routeTitle(r)"><strong>{{ r.model }}</strong><small>{{ r.identity || r.channel }}</small></span>
+          <span class="route-column" :title="routeTitle(r)">
+            <strong v-if="r.provider==='codex-router'" class="model-link" role="button" tabindex="0" @click.stop="$emit('choose-model',{id:r.id})" @keydown.enter.stop="$emit('choose-model',{id:r.id})" @keydown.space.prevent.stop="$emit('choose-model',{id:r.id})">{{ r.model }}</strong>
+            <strong v-else>{{ r.model }}</strong>
+            <small>{{ r.identity || r.channel }}</small>
+          </span>
           <span class="number">{{ formatted(r.tools) }}</span><span class="number">{{ formatted(r.tokens) }}</span>
           <time :title="r.live?'本轮耗时':'末轮耗时'">{{ r.elapsed }}</time>
         </div>
@@ -170,7 +187,7 @@ import { pretty, modelKind, clock, formatted } from './useSessionMonitor.js';
 import { clamp, graphNodes, kindName, percent, rect, stateName, treeCards, useTransfers, wires } from './useRouteGraph.js';
 
 const props=defineProps({routes:Array,roster:Array,desktop:Object,recent:Array,focusId:String,motion:Boolean,total:Number,branchCount:Number,branches:Boolean});
-const emit=defineEmits(['inspect','select','log','toggle-branch','branches']);
+const emit=defineEmits(['inspect','select','log','toggle-branch','branches','choose-model']);
 const plane=ref(),width=ref(0),height=ref(0),compact=ref(false),page=ref(0),hover=ref(''),gaze=ref({x:4,y:0});
 const registry=ref(),scrollTop=ref(0);
 const visibleRoutes=computed(()=>props.routes.filter(r=>!r.concealed));
@@ -220,6 +237,14 @@ const nodes=computed(()=>graphNodes(props.routes,props.roster));
 const selection=computed(()=>nodes.value.filter(n=>[n.code,n.kind,'all'].includes(panel.value)));
 const dialogTitle=computed(()=>({catalog:'合并模型目录',chatgpt:'ChatGPT 订阅账号',deepseek:'DeepSeek API 节点',mimo:'MiMo Token Plan 节点',all:'全部节点'})[panel.value] || kindName[selection.value[0]?.kind] || '节点详情');
 function openNode(key){panel.value=key;showDialog.value=true;}
+function beginModelDrag(id,event){
+  event.dataTransfer?.setData('application/x-router-session',id);
+  if(event.dataTransfer) event.dataTransfer.effectAllowed='move';
+}
+function dropModel(node,event){
+  const id=event.dataTransfer?.getData('application/x-router-session');
+  if(id) emit('choose-model',{id,preferredModel:node.models?.[0] || ''});
+}
 function reset(time){
   const d=new Date(time);
   return (new Date().toDateString()===d.toDateString()?'':d.toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'})+' ')+clock(time).slice(0,5);
@@ -370,6 +395,9 @@ onBeforeUnmount(()=>observer?.disconnect());
   font-size:11px;line-height:17px;padding-inline:5px;border-radius:4px;flex:none;background:#bfa6f318; }
 .endpoint:not(.child) .branch-label { background:#95daca13;color:#acdbd2; }
 .endpoint .model-name { overflow:hidden;white-space:nowrap;text-overflow:ellipsis; }
+.model-link { cursor:pointer; border-radius:4px; }
+.model-link:hover,.model-link:focus-visible { color:#fff; text-decoration:underline; text-underline-offset:3px; }
+.model-link:focus-visible { outline:2px solid #7afcd7; outline-offset:2px; }
 .endpoint .model small { flex:none; }
 .endpoint.small .open-session { gap:4px; }
 .endpoint.chosen,.leaf.lit {

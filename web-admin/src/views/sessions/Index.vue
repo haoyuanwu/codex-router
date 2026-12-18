@@ -34,6 +34,15 @@
       {{ failed ? (snapshot?'连接中断 · 上次同步 '+clock(snapshot.at):'无法连接路由服务') : '会话索引暂不可用 · 仅展示已获取的数据' }}
       <button @click="load">重试</button>
     </div>
+    <section v-if="snapshot" class="model-routing-hint" :class="{ enabled: routingEnabled }" aria-live="polite">
+      <span class="hint-badge">{{ routingEnabled ? '路由选模' : '当前为直连' }}</span>
+      <div class="hint-copy">
+        <strong>{{ routingEnabled ? '点击模型名称，或拖动模型到右侧厂商节点' : '先把 Codex 新会话切到「路由」' }}</strong>
+        <p v-if="routingEnabled">仅「路由」会话支持按会话切换厂商模型。拓扑图中的模型名称可点击选择，也可以拖到 DeepSeek、MiMo 等厂商节点预选。</p>
+        <p v-else>当前是 {{ providerName(snapshot.desktop?.provider) }}，直连会话没有厂商模型切换入口。请先到系统与路由配置接入「路由」。</p>
+      </div>
+      <router-link v-if="!routingEnabled" class="hint-action" to="/settings">去配置路由</router-link>
+    </section>
 
     <div class="workspace">
       <aside id="session-list" :inert="collapsed" :aria-hidden="collapsed" aria-label="会话列表">
@@ -78,7 +87,7 @@
         :style="{ '--deck-room': (70 + Math.min(3,cards.length)*86)+'px' }">
         <RouteMap :routes="routes" :roster="roster" :recent="requests" :desktop="snapshot?.desktop" :total="total" :motion="motion" :focus-id="focus?.id"
           :branch-count="tree.count" :branches="branches" @branches="setBranches" @toggle-branch="toggleBranch"
-          @select="pick($event,true)" @inspect="inspectRunning" @log="openLog"/>
+          @select="pick($event,true)" @inspect="inspectRunning" @log="openLog" @choose-model="openModelPicker"/>
         <section v-if="cards.length" class="session-deck" aria-label="会话详情">
           <header class="deck-head">
             <h2><el-icon><DataLine/></el-icon>进行中的会话 <span>{{ active.length }}</span></h2>
@@ -99,11 +108,20 @@
               :color="colorFor(row)" :info="route(row)" :detail="detailsFor(row)"
               :branch-label="tree.index.get(row.id)?.branchLabel" :origin="originLabel(row)" @origin="pick(row.parentId,true)"
               :nodes="nodes" :hidden="hidden" :offline="failed || paused" :can-choose="canChoose(row)"
-              @toggle="toggleCard" @pin="select" @refresh="load" @log="openSessionLog"/>
+              @toggle="toggleCard" @pin="select" @refresh="load" @log="openSessionLog" @choose-model="openModelPicker"/>
           </template>
         </section>
       </main>
     </div>
+
+    <SessionModelChooser
+      v-model="modelPickerOpen"
+      :row="modelPickerRow"
+      :models="snapshot?.routeModels || []"
+      :preferred="modelPickerPreferred"
+      :offline="failed || paused"
+      @saved="load"
+    />
 
     <el-dialog v-model="log" class="monitor-dialog" title="路由记录" width="min(920px, 90vw)" :lock-scroll="false">
       <div class="log-tools">
@@ -130,6 +148,7 @@
         <li><b>合并菜单</b>在桌面端选择 Codex Router 后新建会话。点击「合并模型」查看当前可选模型。旧会话沿用原提供商。</li>
         <li><b>聊天分支</b>实时视图保留进行中会话的整棵分支树，灰色卡片不计入进行中。点「聊天分支」回看其他分支。箭头旁的数字是下级分支总数。仅显示本机可核实的聊天分支，子代理不计入。</li>
         <li><b>选择账号</b>选中 Router 的 GPT 会话，点击详情里的「账号 · 自动」指定首选。下次请求生效，当前回复不中断。选号只影响本会话，首选不可用时会自动换号。路由记录显示实际转发的账号。</li>
+        <li><b>切换模型</b>只有「路由」会话支持按会话选厂商模型。拓扑图中点击模型名称打开选择器，或把模型名称拖到右侧厂商节点预选，保存后下一轮请求生效。</li>
         <li><b>节点</b>GPT 走已授权的 ChatGPT 订阅，额度用尽时优先切换到同模型账号。OpenAI 直连只用桌面端登录账号。DeepSeek 走 API，MiMo 走 Token Plan。涉及敏感内容请分开建会话。</li>
         <li><b>进行中</b>图下方按会话分别展示，点卡片可同时展开多条。点小球筛选活跃会话。中间是会话，右侧是本轮当前或最近一次调用的节点及其他已配置账号。虚线连接同模型备用账号。金色表示发送，绿色表示收到回复。直连仅能根据本机请求和回复记录判断。</li>
         <li><b>额度</b>点账号查看模型和最近一次额度记录。可用数量来自本地状态，横线表示暂时缺少数据。</li>
@@ -151,13 +170,16 @@ import BranchToggle from './BranchToggle.vue';
 import BranchIndent from './BranchIndent.vue';
 import RouteMap from './RouteMap.vue';
 import SessionCard from './SessionCard.vue';
+import SessionModelChooser from './SessionModelChooser.vue';
 
 const { snapshot, busy, failed, paused, hidden, pin, filter, onlyLive, rows, active, nodes, requests,
     focus, detail, motion, total, at, timeFor, label, stamp, hubLabel, route, list, load, toggle, select } = useSessionMonitor();
 const collapsed=ref(true);
 const guide=ref(false),log=ref(false),requestFilter=ref(''),localOnly=ref(false);
+const modelPickerOpen=ref(false),modelPickerRow=ref(null),modelPickerPreferred=ref('');
 const screen=ref(null), immersive=ref(false),scrollList=ref(null),viewport=ref(null);
 const unavailable=computed(()=>snapshot.value && snapshot.value.source!=='ready');
+const routingEnabled=computed(()=>snapshot.value?.desktop?.provider==='codex-router');
 const sortedActive=computed(()=>[...active.value].sort((a,b)=>a.started-b.started || a.id.localeCompare(b.id)));
 const tree=computed(()=>sessionTree(rows.value,running));
 const branches=ref(false), folded=ref(new Set());
@@ -198,6 +220,14 @@ const detailsFor=row=>{
 };
 const canChoose=row=>!!(snapshot.value?.accountRouting && row.provider==='codex-router'
   && chosen(row)?.startsWith('gpt-') && snapshot.value.desktop?.models?.includes(chosen(row)));
+function openModelPicker(payload) {
+  const id=typeof payload==='string' ? payload : payload?.id;
+  const row=rows.value.find(item=>item.id===id);
+  if (!row || row.provider!=='codex-router') return;
+  modelPickerRow.value=row;
+  modelPickerPreferred.value=typeof payload==='object' ? (payload.preferredModel || '') : '';
+  modelPickerOpen.value=true;
+}
 watch(cards,next=>{
   const ids=new Set(next.map(r=>r.id));
   for(const id of expanded.value) if(!ids.has(id)) expanded.value.delete(id);
@@ -247,7 +277,7 @@ const routes=computed(()=>flattenTree(families.value).map(r=>{
     };
     r.children?.forEach(collect);
   }
-  return {id:r.id, type:info.type, name:label(r), elapsed:timeFor(r), model:pretty(chosen(r)), channel:info.channel,
+  return {id:r.id, type:info.type, provider:r.provider, modelSlug:chosen(r), name:label(r), elapsed:timeFor(r), model:pretty(chosen(r)), channel:info.channel,
     parentId:r.parentId, isBranch:r.isBranch, branchLabel:r.branchLabel, depth:r.depth, guides:r.guides, ancestors:r.ancestors,
     descendants:r.descendants, closed:folded.value.has(r.id), concealed:r.ancestors.some(id=>folded.value.has(id)),
     live:r.live, liveCount:r.liveCount, state:status(r), color:colorFor(r), origin:originLabel(r),
@@ -358,6 +388,15 @@ h1 { font-size:19px; font-weight:620; letter-spacing:.045em; white-space:nowrap;
 .controls .divider { margin-right:10px; margin-left:20px; }
 .warning { padding:8px 24px; color:#ffd08a; background:#382819; gap:9px; font-size:13px; }
 .warning button { margin-left:auto; text-decoration:underline; }
+.model-routing-hint { display:flex; align-items:center; gap:13px; margin:12px clamp(16px,2cqw,36px) 0; padding:11px 14px; color:#efd3a0; background:#2b2318; border:1px solid #76572f; border-radius:9px; }
+.model-routing-hint.enabled { color:#c5ebe1; background:#102a27; border-color:#2e665a; }
+.hint-badge { flex:none; padding:4px 8px; border-radius:5px; color:#ffd18d; background:#5d4527; font:600 11px var(--mono); }
+.enabled .hint-badge { color:#9af0d8; background:#1e5247; }
+.hint-copy { min-width:0; flex:1; }
+.hint-copy strong { display:block; color:var(--ink); font-size:13px; font-weight:600; }
+.hint-copy p { margin-top:3px; color:var(--sub); font-size:12px; line-height:1.45; }
+.hint-action { flex:none; color:var(--ice); font-size:12px; text-decoration:underline; text-underline-offset:3px; }
+.hint-action:hover,.hint-action:focus-visible { color:#fff; }
 
 .workspace { flex:1; min-height:0; display:flex; overflow:hidden; }
 aside { position:relative; width:var(--rail); flex:none; overflow:hidden; background:#0d1e1e; border-right:1px solid var(--line); }
@@ -452,6 +491,8 @@ main.populated > .scope { flex:0 0 clamp(440px,calc(100% - var(--deck-room)),860
   .session-list { padding-inline:8px; }
 }
 @container (width < 720px) {
+  .model-routing-hint { align-items:flex-start; flex-wrap:wrap; }
+  .hint-action { margin-left:41px; }
   .deck-actions { gap:0; }
   .deck-head h2 { font-size:14px; }
   .deck-actions .text-button { font-size:12px; padding-inline:7px; }

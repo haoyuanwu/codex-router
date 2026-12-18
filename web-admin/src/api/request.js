@@ -20,6 +20,9 @@ service.interceptors.response.use(
     return response.data;
   },
   (error) => {
+    // 切换统计周期或页面时会主动取消旧请求。取消属于视图生命周期，
+    // 不应把本来在线的网关误标成离线。
+    if (axios.isCancel(error)) return Promise.reject(error);
     const isNetworkError = !error.response;
     const isTimeout = error.code === 'ECONNABORTED' && !isNetworkError;
     const msg = error.response?.data?.error?.message || error.message || '请求失败';

@@ -21,6 +21,7 @@ models.json
 
 # OS
 .DS_Store
+._*
 Thumbs.db
 
 # �ܹ��������ļ�
@@ -42,6 +43,9 @@ external/cursor2api/dist/
 external/cursor2api/*.log
 external/cursor2api/*.db
 external/cursor2api/.env
+
+# 运行时目录（含 desktop-menu.key 等本地密钥，绝不提交）
+.runtime/
 
 # 运行时数据库（SQLite：含账号凭据/API Key/通道密钥，绝不提交）
 # 用户运行时状态（Claude Desktop 暴露/别名/模型选项，审查 R4#22）

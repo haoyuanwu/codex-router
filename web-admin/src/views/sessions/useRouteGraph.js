@@ -76,15 +76,27 @@ export function wires(cards, leaves, source, focus) {
     paths.push({key:r.id,session:r.id,root:!parent,fork:!!parent,picked:hot,
       color:hot ? byId.get(focus).color : parent ? '#83cabb' : r.color,
       path:parent ? forkWire(parent,r) : curve(source.x+source.radius+5,source.y,left,r.y)});
+    const links=[...(r.links || []),...(r.collapsedLinks || [])];
     const attached=new Set();
-    for(const link of r.links) {
+    for(const [index,link] of links.entries()) {
       const node=nodeMap.get(link.code);
-      if(!node || attached.has(node.code)) continue;
+      if(!node) continue;
+      // 普通会话对同一节点只保留一条可见线路。收起的父会话需要为每个
+      // 运行中的子会话保留独立线路，即使多个子会话使用同一个节点。
+      const childWire=!!link.collapsedFrom;
+      if(!childWire && attached.has(node.code)) continue;
       attached.add(node.code);
       const end=node.x-node.w/2, via=link.proxy;
+      const siblings=links.filter(item=>item.collapsedFrom===r.id).length;
+      const childIndex=childWire ? links.slice(0,index).filter(item=>item.collapsedFrom===r.id).length : 0;
+      const lane=childWire ? (childIndex-(siblings-1)/2)*7 : 0;
+      const startY=r.y+lane;
       const branch=via?right+Math.min(48,(end-right)*.42):right;
-      const path=curve(branch,r.y,end,node.y,via ? 'M'+right+','+r.y+' H'+branch : undefined);
-      paths.push({key:r.id+'-'+link.code, session:r.id, picked, color:r.color, path,
+      const path=curve(branch,startY,end,node.y,via ? 'M'+right+','+startY+' H'+branch : undefined);
+      const key=link.wire || (childWire
+        ? r.id+'-'+(link.session || 'child')+'-'+link.code+'-'+index
+        : r.id+'-'+link.code);
+      paths.push({key, session:r.id, transferSession:link.session || r.id, picked, color:link.collapsedFrom ? (byId.get(link.session)?.color || r.color) : r.color, path,
         proxy:via && !paths.some(p=>p.session===r.id && p.proxy) ? {x:branch,y:r.y} : null});
     }
     // Only show a standby path for the same, supported model in a ready pool.
@@ -104,7 +116,10 @@ export function wires(cards, leaves, source, focus) {
 export function useTransfers(props) {
   const last=new Map(), active=ref([]);
   let serial=0;
-  const events=computed(()=>props.routes.flatMap(r=>r.links.map(q=>({session:r.id,...q}))));
+  const events=computed(()=>props.routes.flatMap(r=>[
+    ...(r.links || []).map(q=>({session:r.id,anchor:r.id,...q})),
+    ...(r.collapsedLinks || []).map(q=>({session:q.session || r.id,anchor:r.id,...q})),
+  ]));
   function end(id){active.value=active.value.filter(x=>x.id!==id);}
   function pulse(wire,back,delay) {
     active.value.push({id:++serial,wire,back,delay,until:Date.now()+delay+600});
@@ -114,17 +129,17 @@ export function useTransfers(props) {
     if(!enabled) active.value=[];
     for(const q of links) {
       if(!q.code) continue;
-      const key=q.session+'-'+q.id+'-'+q.code, branch=q.session+'-'+q.code;
+      const key=q.session+'-'+q.id+'-'+q.code, branch=q.wire || q.session+'-'+q.code;
       live.add(key);
       const past=last.get(key) || {};
       const fresh=t=>t && now>=t-500 && now-t<2400;
       if(enabled && fresh(q.sent) && q.sent!==past.sent) {
-        pulse(q.session,false,0);pulse(branch,false,400);
+        pulse(q.anchor || q.session,false,0);pulse(branch,false,400);
         past.sentUntil=now+785;
       }
       if(enabled && fresh(q.reply) && q.reply!==past.reply){
         const offset=Math.max(0,(past.sentUntil||0)-now);
-        pulse(branch,true,offset);pulse(q.session,true,offset+400);
+        pulse(branch,true,offset);pulse(q.anchor || q.session,true,offset+400);
       }
       last.set(key,{...past,sent:q.sent,reply:q.reply});
     }

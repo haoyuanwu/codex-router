@@ -232,12 +232,27 @@ const families=computed(()=>{
 });
 const routes=computed(()=>flattenTree(families.value).map(r=>{
   const info=route(r);
+  // 收起后的父会话仍保留在拓扑画布上，运行中的子会话则被隐藏。
+  // 将这些子会话当前的转发挂到父卡片上，继续展示每条运行中的线路。
+  const collapsedLinks=[];
+  if (folded.value.has(r.id)) {
+    const collect=(node)=>{
+      if (node.live) {
+        transfers(node,route).forEach((link,index)=>collapsedLinks.push({
+          ...link, session:node.id, collapsedFrom:r.id,
+          wire:r.id+'-'+node.id+'-'+(link.code || 'unknown')+'-'+index,
+        }));
+      }
+      node.children?.forEach(collect);
+    };
+    r.children?.forEach(collect);
+  }
   return {id:r.id, type:info.type, name:label(r), elapsed:timeFor(r), model:pretty(chosen(r)), channel:info.channel,
     parentId:r.parentId, isBranch:r.isBranch, branchLabel:r.branchLabel, depth:r.depth, guides:r.guides, ancestors:r.ancestors,
     descendants:r.descendants, closed:folded.value.has(r.id), concealed:r.ancestors.some(id=>folded.value.has(id)),
     live:r.live, liveCount:r.liveCount, state:status(r), color:colorFor(r), origin:originLabel(r),
     tools:detailsFor(r)?.tools ?? r.tools, tokens:r.tokens,
-    identity:info.label, links:r.live ? transfers(r,route) : [], verified:info.confirmed,
+    identity:info.label, links:r.live ? transfers(r,route) : [], collapsedLinks, verified:info.confirmed,
     parallel:r.parallel?.length, attempts:r.request?.attempts || 0};
 }));
 const roster=computed(()=>nodes.value.map(n=>({...n,name:hubLabel(n)})));

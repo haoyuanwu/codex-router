@@ -47,6 +47,7 @@ import { ProviderPool } from './lib/provider-pool.mjs';
 import { ResponseToolHistoryStore } from './lib/response-history.mjs';
 import { RequestBudget } from './lib/request-budget.mjs';
 import { createRequestLogStore } from './lib/request-log.mjs';
+import { createSessionAccounts } from './lib/session-accounts.mjs';
 import {
   configureConnectionPool,
   rawHttpsRequest,
@@ -756,7 +757,9 @@ const claudeDesktopManager = createClaudeDesktopManager({
   flog,
 });
 
+const sessionAccounts = createSessionAccounts(process.env.ROUTER_MENU_DIR, authManager);
 const adminHandler = createAdminHandler({
+  sessionAccounts,
   requestLog,
   claudeDesktop: claudeDesktopManager,
   webpoolNative,
@@ -797,6 +800,7 @@ const adminHandler = createAdminHandler({
 let routerHandler;
 try {
   routerHandler = createRouterHandler({
+    sessionAccounts,
     requestLog,
     config: cfg,
     targets: TARGETS,

@@ -1,99 +1,54 @@
 <template>
-  <!--
-    侧栏：collapsed=true 时折叠为 64px 图标栏（<1280px 自动），
-    菜单项用 el-tooltip 兜底文字提示；品牌区只保留 ⚡ 图标。
-  -->
-  <el-aside
-    :width="collapsed ? '64px' : '240px'"
-    class="sidebar-root bg-surface border-r border-default flex flex-col justify-between"
-  >
-    <div class="min-w-0">
-      <!-- 品牌 Header：真实版本号 + 新版本徽标（点击打开更新弹窗） -->
-      <div
-        class="min-h-16 flex items-center border-b border-default gap-3 cursor-pointer group"
-        :class="collapsed ? 'justify-center px-2 py-3' : 'px-5 py-3'"
-        :title="hasUpdate ? '发现新版本 v' + updateInfo?.latest + '，点击查看更新内容' : '当前版本 v' + version + ' — 点击检查更新'"
-        @click="emit('check-update')"
-      >
-        <div class="w-9 h-9 shrink-0 rounded-xl flex items-center justify-center text-white shadow-md shadow-accent/30 bg-gradient-to-br from-accent to-accent/70 transition-transform group-hover:scale-105">
-          <svg viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="5" r="2.2" /><circle cx="5" cy="19" r="2.2" /><circle cx="19" cy="19" r="2.2" />
-            <path d="M12 7.2v4.3M10.4 10.5 6.6 17M13.6 10.5l3.8 6.5M7.2 19h9.6" />
-          </svg>
-        </div>
-        <div v-if="!collapsed" class="min-w-0">
-          <div class="flex items-center gap-1.5">
-            <span class="font-bold text-primary tracking-wide text-sm truncate">Codex Router</span>
-            <span
-              v-if="hasUpdate"
-              class="text-3xs font-semibold px-1.5 py-0 rounded-full bg-warning-bg text-warning-text shrink-0"
-            >NEW</span>
-          </div>
-          <div class="text-2xs text-secondary font-mono truncate">
-            {{ versionLabel }}
-          </div>
-        </div>
-      </div>
-
-      <!-- 导航菜单 -->
-      <el-menu
-        :default-active="$route.path"
-        router
-        class="border-none bg-transparent mt-3 custom-menu"
-        :class="collapsed ? 'px-1.5' : 'px-2'"
-        @select="emitNavigate"
-      >
+  <el-aside class="sidebar-root" :class="{mini:collapsed}" :width="collapsed ? '68px' : '220px'">
+    <button class="brand-button" type="button" :aria-label="'Codex Router · ' + versionLabel + '，查看更新'"
+      :title="'Codex Router · '+versionLabel" @click="emit('check-update')">
+      <span class="orb-brand" aria-hidden="true"><i></i><i></i></span>
+      <span v-if="!collapsed" class="brand-text">
+        <strong>Codex Router</strong><small>{{ versionLabel }}</small>
+      </span>
+      <i v-if="hasUpdate" class="update-dot" title="有新版本"></i>
+    </button>
+    <nav class="nav-scroll" id="router-navigation" aria-label="主导航">
+      <el-menu :default-active="$route.path" router class="custom-menu" @select="emitNavigate">
         <template v-for="group in menuGroups" :key="group.title">
-          <div
-            v-if="!collapsed"
-            class="px-4 py-2 text-2xs font-semibold text-secondary uppercase tracking-wider"
-            :class="{ 'mt-3': !group.first }"
-          >
-            {{ group.title }}
+          <div class="nav-section" role="presentation">
+            <span v-if="!collapsed">{{ group.title }}</span><i v-else></i>
           </div>
-          <div v-else class="menu-group-spacer" :class="{ 'menu-group-spacer-first': group.first }"></div>
-
-          <el-tooltip
-            v-for="item in group.items"
-            :key="item.index"
-            :content="item.label"
-            placement="right"
-            :disabled="!collapsed"
-          >
-            <el-menu-item :index="item.index" class="menu-item-custom" :class="{ 'collapsed-item': collapsed }">
+          <el-tooltip v-for="item in group.items" :key="item.index" :content="item.label"
+            placement="right" :disabled="!collapsed" :show-after="180" :hide-after="40">
+            <el-menu-item :index="item.index" class="menu-item-custom" :aria-label="item.label"
+              :aria-current="$route.path === item.index ? 'page' : null">
               <el-icon><component :is="item.icon" /></el-icon>
               <span v-if="!collapsed">{{ item.label }}</span>
             </el-menu-item>
           </el-tooltip>
         </template>
       </el-menu>
-    </div>
-
-    <!-- 底部服务状态指示：真实在线状态（网关请求拦截器置位）+ 实际端口 -->
-    <div class="border-t border-default bg-canvas/50" :class="collapsed ? 'p-2' : 'p-4'">
-      <el-tooltip :content="statusLabel" placement="top" :disabled="!collapsed">
-        <div
-          class="flex items-center gap-2 text-xs"
-          :class="[collapsed ? 'justify-center' : '', serviceOnline ? 'text-secondary' : 'text-danger']"
-        >
-          <span
-            class="w-2 h-2 shrink-0 rounded-full animate-pulse"
-            :class="serviceOnline ? 'bg-success-text' : 'bg-danger-text'"
-          ></span>
-          <span v-if="!collapsed">{{ statusLabel }}</span>
+    </nav>
+    <footer>
+      <button v-if="canToggle" type="button" class="nav-toggle" aria-controls="router-navigation"
+        :aria-expanded="!collapsed" :aria-label="collapsed ? '展开主导航' : '收起主导航'"
+        :title="collapsed ? '展开主导航' : '收起主导航'" @click="emit('toggle')">
+        <el-icon><Expand v-if="collapsed"/><Fold v-else/></el-icon>
+        <span v-if="!collapsed">收起导航</span>
+      </button>
+      <el-tooltip :content="statusLabel" placement="right" :disabled="!collapsed">
+        <div role="status" class="gateway" :aria-label="statusLabel" :class="{online:serviceOnline,offline:appStore.gatewayOffline}">
+          <i></i><span v-if="!collapsed">{{ statusLabel }}</span>
         </div>
       </el-tooltip>
-    </div>
+    </footer>
   </el-aside>
 </template>
 
 <script setup>
 import { computed, ref, onMounted } from 'vue';
-import { DataAnalysis, FolderOpened, Key, Setting, Lock } from '@element-plus/icons-vue';
+import { Monitor, DataAnalysis, FolderOpened, Key, Setting, Lock } from '@element-plus/icons-vue';
 import { useAppStore } from '../stores/app.js';
 import { getRouterStatus } from '../api/system.js';
 
 const props = defineProps({
+  canToggle: Boolean,
   collapsed: { type: Boolean, default: false },
   version: { type: String, default: '' },
   hasUpdate: { type: Boolean, default: false },
@@ -101,27 +56,27 @@ const props = defineProps({
   // 面板构建指纹：有产物 commit 时版本号旁缀短 commit，证明面板与源码同版
   panelBuild: { type: Object, default: null },
 });
-const emit = defineEmits(['navigate', 'check-update']);
+const emit = defineEmits(['toggle', 'navigate', 'check-update']);
 
 // 真实服务状态：gatewayOffline 由请求拦截器在网关失联时置位（此前是写死的
 // 恒绿假状态——服务死了侧栏还显示「正在运行」，2026-09-13 审计实锤）
 const appStore = useAppStore();
-const serviceOnline = computed(() => !appStore.gatewayOffline);
-const routerPort = ref(15730);
+const serviceOnline = computed(() => !appStore.gatewayOffline && !!routerPort.value);
+const routerPort = ref(null);
 onMounted(async () => {
   try {
     const res = await getRouterStatus({ skipGlobalError: true });
     const port = Number(res?.port);
     if (Number.isInteger(port) && port >= 1 && port <= 65535) routerPort.value = port;
-  } catch { /* 取不到端口时展示默认 15730 */ }
+  } catch { /* 无真实端口时不显示数字 */ }
 });
-const statusLabel = computed(() => (serviceOnline.value
-  ? `路由服务运行中 (${routerPort.value})`
-  : '路由服务连接中断，重连中…'));
+const statusLabel = computed(() => appStore.gatewayOffline ? '路由服务连接中断'
+  : serviceOnline.value ? '路由运行中 · ' + routerPort.value : '路由状态待确认');
 
 // 版本徽标：常规态「vX.Y.Z · 产物短 commit」证明面板与源码同版；
 // 有更新时不缀 commit——那是当前旧产物的 commit，缀上会被误读成更新目标的版本。
 const versionLabel = computed(() => {
+  if (!props.version) return '本地路由';
   if (props.hasUpdate) {
     return '可更新到 v' + (props.updateInfo?.latest || '').replace(/^v/i, '');
   }
@@ -131,16 +86,18 @@ const versionLabel = computed(() => {
 
 const menuGroups = [
   {
-    title: '数据与统计',
-    first: true,
-    items: [{ index: '/dashboard', label: '使用统计', icon: DataAnalysis }],
+    title: '运行概览',
+    items: [
+      { index: '/sessions', label: '会话监控', icon: Monitor },
+      { index: '/dashboard', label: '使用统计', icon: DataAnalysis },
+    ],
   },
   {
-    title: '模型与分组管理',
-    items: [{ index: '/models', label: '分组自定义模型', icon: FolderOpened }],
+    title: '路由管理',
+    items: [{ index: '/models', label: '模型与分组', icon: FolderOpened }],
   },
   {
-    title: '平台会员订阅授权',
+    title: '账号与凭证',
     items: [
       { index: '/subscriptions', label: '平台订阅管理', icon: Key },
       { index: '/keys', label: 'API 密钥管理', icon: Lock },
@@ -159,36 +116,62 @@ function emitNavigate() {
 
 <style scoped>
 .sidebar-root {
-  transition: width 0.2s ease;
-  overflow-x: hidden;
+  --gap:12px;
+  flex:none; position:relative; display:flex; flex-direction:column; overflow:hidden;
+  background:linear-gradient(180deg,#0b1919,#0c1e1d 56%,#0b1919);
+  color:var(--text-regular); border-right:1px solid var(--border-muted);
 }
-/* 菜单项配色引用 Token；特异性已高于 EP 默认规则，无需 !important */
-.custom-menu :deep(.el-menu-item) {
-  border-radius: 8px;
-  margin-bottom: 4px;
-  height: 44px;
-  color: var(--text-secondary);
+.brand-button,.nav-toggle,.gateway,.nav-section,.custom-menu :deep(.el-menu-item) {
+  display:flex; align-items:center; flex:none; width:100%; gap:12px; white-space:nowrap;
 }
-.custom-menu :deep(.el-menu-item:hover) {
-  background-color: rgb(var(--text-primary-rgb) / 0.05);
-  color: var(--text-primary);
+.brand-button {
+  height:var(--console-bar-height,68px); padding-inline:20px 12px; text-align:left;
+  border-bottom:1px solid var(--border-muted); position:relative;
+}
+.brand-button:hover .orb-brand { scale:1.07; }
+.brand-text { display:flex; flex-direction:column; align-items:start; gap:3px; line-height:1.3; }
+.brand-text strong { font-size:16px; color:var(--text-primary); font-weight:650; }
+.brand-text small { font:11px/1.35 "SF Mono",Menlo,monospace; color:var(--text-secondary); }
+.update-dot { position:absolute; top:14px; right:12px; border-radius:50%; width:7px; height:7px; background:var(--warning); }
+.nav-scroll { overflow:auto; min-height:0; flex:1; }
+.nav-scroll::-webkit-scrollbar { width:0; }
+.custom-menu { padding:8px var(--gap) 12px; --el-menu-bg-color:transparent; border:none; }
+.nav-section { height:40px; padding:4px 12px 0; color:var(--text-secondary); font-size:12px; font-weight:500; letter-spacing:.045em; }
+.nav-section i { height:1px; width:18px; background:var(--border-default); }
+.custom-menu :deep(.el-menu-item),.nav-toggle {
+  font-size:14px; height:44px; margin:2px 0; border-radius:8px; padding:0 12px !important;
+  color:var(--text-regular); transition:background-color .17s,color .17s;
+}
+.custom-menu :deep(.el-menu-item .el-icon),.nav-toggle .el-icon {
+  width:20px; height:20px; margin:0; font-size:19px; color:var(--text-secondary);
+}
+.custom-menu :deep(.el-menu-item:hover),.nav-toggle:hover,.brand-button:hover {
+  background-color:#192f2d; color:var(--text-primary);
 }
 .custom-menu :deep(.el-menu-item.is-active) {
-  /* 淡化底色 + 左侧指示条，替代整块刺眼亮蓝 */
-  background-color: rgb(var(--accent-primary-rgb) / 0.14);
-  color: var(--info-text);
-  font-weight: 600;
-  box-shadow: inset 3px 0 0 var(--accent-hover);
+  box-shadow:inset 3px 0 var(--accent-primary);
+  background:linear-gradient(100deg,#1d453d,#173530);
+  color:var(--info-text); font-weight:600;
 }
-/* 折叠态：图标居中，隐藏 el-menu-item 的内边距文字位 */
-.collapsed-item {
-  justify-content: center;
-  padding: 0 !important;
+.custom-menu :deep(.el-menu-item.is-active .el-icon),.nav-toggle:hover .el-icon { color:inherit; }
+.sidebar-root :is(button,.menu-item-custom):focus-visible { outline:2px solid var(--accent-primary); outline-offset:-2px; }
+footer { flex:none; padding:8px var(--gap) 0; border-top:1px solid var(--border-muted); }
+.nav-toggle { color:var(--text-secondary); font-size:13px; }
+.gateway { height:48px; padding-inline:18px 0; color:var(--text-secondary); font-size:12px; gap:16px; }
+.gateway i { width:8px; height:8px; border-radius:50%; background:currentColor; }
+.gateway.online i { color:var(--success-text); box-shadow:0 0 8px #68e3b87a; }
+.gateway.offline { color:var(--danger-text); }
+.mini .brand-button,.mini .nav-section,.mini .nav-toggle,.mini .gateway,.mini .custom-menu :deep(.el-menu-item) {
+  justify-content:center; gap:0; padding:0!important;
 }
-.menu-group-spacer {
-  height: 20px;
+.mini .nav-section { height:27px; }
+.mini .nav-section:first-child { height:10px; }
+.mini .nav-section:first-child i { display:none; }
+@media(max-height:730px) {
+  .nav-section { height:31px; }
+  .gateway { height:40px; }
 }
-.menu-group-spacer-first {
-  height: 8px;
+@media(prefers-reduced-motion:reduce) {
+  .custom-menu :deep(.el-menu-item), .nav-toggle { transition:none; }
 }
 </style>

@@ -49,3 +49,10 @@ export function getRecentRequests(limit = 100, config = {}) {
     ...config,
   });
 }
+
+export function getUsageStats(scope,days,signal) {
+  return request.get('/usage',{
+    headers:{'X-Router-Monitor':'1'}, params:{scope,days}, signal,
+    skipGlobalError:true, timeout:12500,
+  });
+}

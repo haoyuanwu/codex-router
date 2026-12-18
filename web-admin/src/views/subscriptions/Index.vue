@@ -1,9 +1,9 @@
 <template>
-  <div class="space-y-6">
+  <div class="space-y-6 console-page subscriptions-page">
     <div class="flex items-center justify-between">
       <div>
-        <div class="text-xl font-bold text-primary tracking-wide">平台会员订阅授权管理</div>
-        <div class="text-xs text-secondary mt-1">接入 Claude Pro / Google Gemini / ChatGPT 会员订阅，支持多账号智能轮换与独立代理</div>
+        <div class="text-xl font-bold text-primary tracking-wide">订阅账号</div>
+        <div class="text-xs text-secondary mt-1">管理订阅授权、账号优先级与独立代理。</div>
       </div>
     </div>
 
@@ -34,7 +34,7 @@
       </div>
     </el-alert>
     <el-card
-      v-for="platform in platforms.filter((p) => !p.hidden)"
+      v-for="platform in visiblePlatforms"
       :key="platform.provider"
       shadow="never"
       class="platform-card"
@@ -68,11 +68,16 @@
       <div v-if="getAccounts(platform.provider).length > 0" class="space-y-3">
         <!-- ChatGPT 平台：显示 Codex 当前登录身份（一键切换的对照） -->
         <div v-if="platform.provider === 'openai'" class="text-xs text-secondary">
-          Codex 桌面端当前登录：
+          <span v-if="codexIdentity.isolated" class="pool-hint">
+            <el-icon><Switch/></el-icon>Router 会话可在「会话监控」里单独选账号。OpenAI 直连沿用桌面端登录账号。
+          </span>
+          <template v-else>
+          Codex 桌面端当前登录
           <span :class="codexIdentity.loggedIn ? 'text-success font-medium' : 'text-danger'">
             {{ codexIdentity.loggedIn ? (codexIdentity.email || '已登录（未识别邮箱）') : '未登录' }}
           </span>
           <span v-if="codexIdentity.lastRefresh"> · 登录态刷新于 {{ formatQuotaReset(Date.parse(codexIdentity.lastRefresh) || 0) }}</span>
+          </template>
         </div>
         <div v-for="acc in getAccounts(platform.provider)" :key="acc.id" class="account-item">
           <div class="flex items-center justify-between flex-wrap gap-2">
@@ -93,7 +98,7 @@
                     effect="plain"
                     class="cursor-pointer max-w-full"
                   >
-                    <span class="truncate">{{ acc.proxy?.enabled ? `代理: ${acc.proxy.url || '未填写'}` : '直连（点击配置代理）' }}</span>
+                    <span class="truncate">{{ acc.proxy?.enabled && acc.proxy?.url ? '已启用独立网络代理' : '未设独立网络代理' }}</span>
                   </el-tag>
                 </template>
                 <div class="space-y-2">
@@ -133,7 +138,7 @@
             <!-- ChatGPT：按窗口实际时长展示（primary/secondary 语义随账号状态变化） -->
             <template v-if="acc.provider === 'openai' && quotaData[acc.id]?.ok">
               <div class="text-[11px] text-secondary mb-1">
-                套餐 <span class="font-medium text-primary">{{ (quotaData[acc.id].planType || 'pro').toUpperCase() }}</span>
+                套餐 <span class="font-medium text-primary">{{ (quotaData[acc.id].planType || acc.metadata?.planType || '—').toUpperCase() }}</span>
                 <template v-if="quotaData[acc.id].activeLimit"> · 当前生效限制 <span class="font-medium">{{ quotaData[acc.id].activeLimit }}</span></template>
                 <template v-if="quotaData[acc.id].creditsBalance && quotaData[acc.id].creditsBalance !== '0'"> · 余额 {{ quotaData[acc.id].creditsBalance }}</template>
               </div>
@@ -154,7 +159,7 @@
                 </div>
               </template>
               <div class="text-[11px] text-secondary mt-1">
-                Codex 官方实时额度（与 Codex CLI 内置额度条同源）。超过 80% 建议换账号或等重置
+                进度条显示已用额度。窗口重置后，该账号可再次参与选择。
               </div>
             </template>
             <div v-else-if="acc.provider === 'openai'" class="text-[11px] text-secondary">
@@ -204,12 +209,8 @@
               </div>
             </template>
 
-            <div class="text-[11px] text-secondary mt-1 leading-relaxed">
-              <template v-if="acc.status === 'cooldown'">
-                <span class="font-semibold text-danger">额度受限：于 {{ formatQuotaReset(acc.cooldownUntil) }} 恢复</span>
-                <template v-if="acc.metadata?.lastCooldownReason">（{{ acc.metadata.lastCooldownReason }}）</template>
-              </template>
-              <template v-else>正常使用中</template>
+            <div v-if="acc.status === 'cooldown' && acc.cooldownUntil" class="text-xs text-warning mt-1">
+              预计 {{ formatQuotaReset(acc.cooldownUntil) }} 恢复
             </div>
           </div>
 
@@ -226,7 +227,7 @@
               :placeholder="'自动'"
               @change="(value) => handleSetPriority(acc, value)"
             />
-            <span class="text-[11px] text-secondary">数字越小越先消耗这个号的额度；留空 = 自动（Pro 优先）</span>
+            <span class="text-[11px] text-secondary">数值越小越优先。留空按 50 处理，同优先级比较可用额度。</span>
           </div>
 
           <div class="mt-3 flex items-center justify-end gap-2 flex-wrap">
@@ -234,7 +235,7 @@
               Codex 当前登录
             </el-tag>
             <el-button
-              v-else-if="platform.provider === 'openai'"
+              v-else-if="platform.provider === 'openai' && !codexIdentity.isolated"
               size="small"
               type="warning"
               plain
@@ -382,7 +383,7 @@ const platforms = [
     icon: 'O',
     iconClass: 'bg-brand-openai/15 text-brand-openai',
     title: 'ChatGPT (OpenAI) 订阅授权',
-    subtitle: '使用订阅账号的 Codex 额度池（/backend-api/codex/responses，与网页对话额度池相互独立），多账号自动轮换',
+    subtitle: 'Codex Router 会跳过已耗尽额度的账号，优先使用支持同一 GPT 模型的可用账号。',
     actionLabel: '登录 ChatGPT 账号 (一键授权)',
     emptyHint: '暂未绑定 ChatGPT 账号，点击右上角一键授权',
   },
@@ -406,6 +407,10 @@ const platforms = [
   },
 ];
 
+const visiblePlatforms=computed(()=>platforms.filter(p=>!p.hidden).sort((a,b)=>
+  Number(getAccounts(b.provider).length>0)-Number(getAccounts(a.provider).length>0)
+));
+
 function openDialog(provider) {
   // 网页会话通道两种导入方式都有：一键 OAuth（推荐）与 token 粘贴（次级按钮）
   if (provider === 'chatgpt-web' && webImportMode.value === 'token') {
@@ -423,10 +428,17 @@ function getAccounts(provider) {
 function statusMeta(acc) {
   // auth_expired：凭据被上游吊销（401），不会自动恢复，需重新授权（后端 markAuthExpired 标记）
   if (acc.status === 'auth_expired' || acc.status === 'expired') return { type: 'danger', label: '登录过期（需重新授权）' };
+  if (acc.provider === 'openai') {
+    const limits=quotaData[acc.id]?.ok ? quotaData[acc.id] : acc.metadata?.rateLimits;
+    if ([limits?.fiveHour,limits?.weekly].some(w=>w?.usedPercent>=100 && w.resetsAt>Date.now())) {
+      return {type:'warning',label:'额度用尽 · 暂停分配'};
+    }
+  }
   if (acc.status === 'cooldown') return { type: 'warning', label: '额度受限（稍后自动恢复）' };
   // suspect：连续网络/服务错误后的自动退避（60 秒起步翻倍，最长 30 分钟），到期自动恢复
   if (acc.status === 'suspect') return { type: 'warning', label: '观察中（退避恢复）' };
-  return { type: 'success', label: '正常使用中' };
+  if (acc.status !== 'active' || acc.hasCredentials === false) return { type: 'info', label: '暂不可用' };
+  return { type: 'success', label: '可用' };
 }
 
 const expiredAccounts = computed(() =>
@@ -463,10 +475,10 @@ function quotaRowLabel(row) {
   return `${minutes} 分钟窗口`;
 }
 function quotaBarColor(percent) {
-  if (percent == null) return '#909399';
-  if (percent >= 90) return '#f56c6c';
-  if (percent >= 70) return '#e6a23c';
-  return '#67c23a';
+  if (percent == null) return 'var(--text-secondary)';
+  if (percent >= 90) return 'var(--danger)';
+  if (percent >= 70) return 'var(--warning)';
+  return 'var(--accent-primary)';
 }
 // Copilot 快照行：legacy 三类（chat/completions/premium_interactions）的人类可读标签
 function copilotSnapshotLabel(key) {

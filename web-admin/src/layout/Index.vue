@@ -1,20 +1,16 @@
 <template>
-  <!--
-    响应式骨架（P1-2）：
-    - ≥1280px：240px 完整侧栏
-    - 768–1280px：自动折叠为 64px 图标栏
-    - <768px：侧栏抽屉化（el-drawer）+ 顶栏汉堡按钮
-  -->
-  <div class="app-shell bg-canvas">
+  <div class="app-shell bg-canvas" :class="{ 'monitor-shell': monitoring }">
     <!-- 桌面/平板：常驻侧栏（含折叠态） -->
     <Sidebar
       v-if="!isMobile"
-      :collapsed="isCompact"
+      :collapsed="navCollapsed"
+      can-toggle
+      @toggle="navCollapsed = !navCollapsed"
       :version="update.version"
       :has-update="update.hasUpdate"
       :update-info="update.info"
       :panel-build="panelBuild"
-      @check-update="updateDialogOpen = true"
+      @check-update="handleOpenUpdate"
     />
 
     <!-- 移动端：抽屉侧栏 -->
@@ -40,7 +36,7 @@
     </el-drawer>
 
     <el-container direction="vertical" class="flex-1 min-w-0 h-full">
-      <Topbar :is-mobile="isMobile" @open-drawer="drawerOpen = true" />
+      <Topbar v-if="!monitoring || isMobile" :is-mobile="isMobile" @open-drawer="drawerOpen = true" />
       <el-main class="main-area bg-canvas">
         <!-- 面板产物落后于源码：发版侧忘重新构建时显式提醒（小白话 + 可关闭） -->
         <el-alert
@@ -81,14 +77,19 @@
 </template>
 
 <script setup>
-import { ref } from 'vue';
+import { ref, computed } from 'vue';
+import { useRoute } from 'vue-router';
 import Sidebar from './Sidebar.vue';
 import Topbar from './Topbar.vue';
 import UpdateDialog from '../components/UpdateDialog.vue';
+import { useStoredFlag } from '../composables/useStoredFlag.js';
 import { useBreakpoint } from '../composables/useBreakpoint.js';
 import { checkForUpdate, applyUpdate, getPanelBuild } from '../api/system.js';
 
+const route = useRoute();
+const monitoring = computed(() => route.name === 'Sessions');
 const { isMobile, isCompact } = useBreakpoint();
+const navCollapsed = useStoredFlag('router-nav-collapsed', isCompact);
 const drawerOpen = ref(false);
 
 // ---- 版本与更新（左上角品牌区展示真实版本号；有新版本时显示 NEW 徽标） ----
@@ -164,6 +165,7 @@ function handleOpenUpdate() {
 <style scoped>
 /* 100dvh：移动端浏览器地址栏收展时不产生底部白边；flex 布局让主区独立滚动 */
 .app-shell {
+  --console-bar-height: 68px;
   display: flex;
   width: 100vw;
   height: 100dvh;
@@ -172,7 +174,7 @@ function handleOpenUpdate() {
 .main-area {
   flex: 1;
   overflow-y: auto;
-  padding: 2rem;
+  padding: clamp(20px, 2vw, 32px);
 }
 .content-wrap {
   width: 100%;
@@ -202,5 +204,14 @@ function handleOpenUpdate() {
 }
 .page-fade-leave-to {
   opacity: 0;
+}
+.monitor-shell .main-area { padding:0; display:flex; flex-direction:column; }
+.monitor-shell .content-wrap { flex:1; min-height:0; max-width:none; }
+.monitor-shell .panel-build-alert { margin:0; flex:0 0 auto; }
+@media (max-height:780px) {
+  .app-shell { --console-bar-height:58px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-fade-enter-active, .page-fade-leave-active, .app-shell :deep(.animate-pulse) { animation:none; transition:none; }
 }
 </style>

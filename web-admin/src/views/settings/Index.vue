@@ -1,12 +1,12 @@
 <template>
-  <div class="space-y-6">
+  <div class="space-y-6 console-page settings-page">
     <div class="flex items-center justify-between">
       <div>
-        <div class="text-xl font-bold text-primary tracking-wide">系统与路由配置中心</div>
+        <div class="text-xl font-bold text-primary tracking-wide">路由配置</div>
         <div class="text-xs text-secondary mt-1">管理多模型视觉中继（借眼看图）、Codex 插件转换、网络代理与模型接口</div>
       </div>
       <div class="flex items-center gap-2">
-        <span class="text-xs text-secondary font-mono">v{{ currentVersion || '?' }}</span>
+        <span class="text-xs text-secondary font-mono">{{ currentVersion ? 'v' + currentVersion : '' }}</span>
         <el-button size="small" :loading="updateChecking" @click="handleCheckUpdate">检查更新</el-button>
       </div>
     </div>
@@ -24,7 +24,7 @@
     <el-card shadow="never" class="setting-card">
       <template #header>
         <div class="flex items-center gap-2">
-          <span class="text-lg">📦</span>
+          <el-icon class="section-icon"><Box/></el-icon>
           <span class="font-bold text-primary text-sm">上下文压缩默认阈值（所有模型共用）</span>
         </div>
       </template>
@@ -64,7 +64,7 @@
       <template #header>
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
-            <span class="text-lg">👁️</span>
+            <el-icon class="section-icon"><View/></el-icon>
             <span class="font-bold text-primary text-sm">纯文本模型「借眼看图」视觉中继 (Vision Relay)</span>
           </div>
         </div>
@@ -139,7 +139,7 @@
       <template #header>
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
-            <span class="text-lg">🚀</span>
+            <el-icon class="section-icon"><Promotion/></el-icon>
             <span class="font-bold text-primary text-sm">Cursor 订阅网关</span>
             <el-tag
               :type="cursorGw.running ? 'success' : 'danger'"
@@ -247,7 +247,7 @@
     <el-card shadow="never" class="setting-card">
       <template #header>
         <div class="flex items-center gap-2">
-          <span class="text-lg">🔌</span>
+          <el-icon class="section-icon"><Connection/></el-icon>
           <span class="font-bold text-primary text-sm">Codex 插件与 MCP (Model Context Protocol) 适配</span>
         </div>
       </template>
@@ -263,7 +263,7 @@
       <template #header>
         <div class="flex items-center justify-between flex-wrap gap-2">
           <div class="flex items-center gap-2">
-            <span class="text-lg">🖥️</span>
+            <el-icon class="section-icon"><Monitor/></el-icon>
             <span class="font-bold text-primary text-sm">Codex 桌面端接入</span>
             <el-tag size="small" :type="desktopState.mode === 'router' ? 'warning' : 'success'" effect="plain">
               {{ desktopState.mode === 'router' ? '已接入路由' : '官方直连' }}
@@ -303,7 +303,7 @@
       <template #header>
         <div class="flex items-center justify-between flex-wrap gap-2">
           <div class="flex items-center gap-2">
-            <span class="text-lg">🟣</span>
+            <el-icon class="section-icon"><Cpu/></el-icon>
             <span class="font-bold text-primary text-sm">Claude Desktop 接入（Anthropic 网关）</span>
             <el-tag v-if="claudeState.platform" size="small" effect="plain">{{ claudeState.platform }}</el-tag>
             <el-tag v-if="claudeState.installed" size="small" type="success" effect="plain">v{{ claudeState.version }}</el-tag>
@@ -438,7 +438,7 @@
       <template #header>
         <div class="flex items-center justify-between flex-wrap gap-2">
           <div class="flex items-center gap-2">
-            <span class="text-lg">🧩</span>
+            <el-icon class="section-icon"><SetUp/></el-icon>
             <span class="font-bold text-primary text-sm">桌面端 MCP 插件（Codex 原生插件）</span>
           </div>
           <div class="flex items-center gap-2">

@@ -1,389 +1,188 @@
 <template>
-  <div class="space-y-6">
-    <!-- 新手引导 · 三步接入（全部完成后或手动关闭即隐藏） -->
-    <el-card v-if="onboardingVisible" shadow="never" class="onboarding-card">
-      <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
-        <div class="font-semibold text-primary text-sm">🚀 新手引导 · 三步接入</div>
-        <el-button size="small" text @click="dismissOnboarding">不再显示</el-button>
+  <div class="dashboard-page console-page">
+    <header class="usage-toolbar">
+      <div class="source-tabs" role="group" aria-label="统计来源">
+        <button v-for="s of sources" :key="s.key" :aria-pressed="scope===s.key" @click="changeScope(s.key)">
+          <el-icon><component :is="s.icon"/></el-icon>{{ s.name }}
+        </button>
       </div>
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <div v-for="step in onboardSteps" :key="step.title" class="onboard-step">
-          <div class="flex items-center gap-2 mb-1">
-            <span :class="step.done ? 'text-success' : 'text-secondary'" class="font-semibold text-sm">
-              {{ step.done ? '✓' : '○' }} {{ step.title }}
-            </span>
-          </div>
-          <div class="text-xs text-secondary mb-2 leading-relaxed">{{ step.desc }}</div>
-          <el-button v-if="!step.done" size="small" type="primary" plain @click="router.push(step.route)">{{ step.btn }}</el-button>
-          <span v-else class="text-xs text-success">已完成</span>
+      <div class="controls">
+        <el-select v-model="filter" :disabled="!report?.options.length" class="report-filter" :aria-label="local?'按提供商筛选':'按模型筛选'"
+          :placeholder="local?'全部提供商':'全部模型'" clearable filterable @change="bucket=''">
+          <el-option :label="local?'全部提供商':'全部模型'" value=""/>
+          <el-option v-for="key in report?.options||[]" :key="key" :value="key" :label="local?providerName(key):pretty(key)"/>
+        </el-select>
+        <div class="segmented" role="group" aria-label="统计周期">
+          <button v-for="period of periods" :key="period" :aria-pressed="period===days" @click="changeDays(period)">
+            {{ period===1?'今天':'近 '+period+' 天' }}
+          </button>
+        </div>
+        <div class="quick">
+          <button :title="privacyLabel" :aria-label="privacyLabel" :aria-pressed="hidden" @click="hidden=!hidden">
+            <el-icon><Hide v-if="hidden"/><View v-else/></el-icon>
+          </button>
+          <button title="刷新统计数据" aria-label="刷新统计数据" :disabled="loading" @click="reload">
+            <el-icon :class="{'is-loading':loading}"><RefreshRight/></el-icon>
+          </button>
+          <button title="统计口径" aria-label="统计口径" @click="guide=true"><el-icon><QuestionFilled/></el-icon></button>
         </div>
       </div>
-      <div class="text-xs text-secondary mt-3 leading-relaxed">
-        客户端接入：base_url 填 <code class="font-mono">http://127.0.0.1:15730/v1</code>，API Key 用第②步创建的
-        <code class="font-mono">{{ onboarding.keyMasked || 'sk-router-…' }}</code>。curl / Python / Node 示例见下方「接入示例」。
-      </div>
-    </el-card>
-    <!-- 头部时间范围切换 -->
-    <div class="flex items-center justify-between flex-wrap gap-3">
-      <div class="text-xl font-bold text-primary tracking-wide">
-        使用统计 <span class="text-xs font-normal text-secondary ml-2">应用用量</span>
-      </div>
-      <div class="flex items-center gap-3">
-        <el-radio-group v-model="days" size="small" @change="loadStats">
-          <el-radio-button :label="7">最近 7 天</el-radio-button>
-          <el-radio-button :label="30">最近 30 天</el-radio-button>
-        </el-radio-group>
-        <el-button size="small" :loading="loading" aria-label="刷新统计数据" title="刷新统计数据" @click="loadStats">
-          <el-icon><Refresh /></el-icon>
-        </el-button>
-      </div>
+    </header>
+
+    <div class="data-stamp">
+      <span>{{ local?'按轮次开始时间统计未归档的用户会话':'仅统计经过 Router 且返回用量的请求' }}</span>
+      <button v-if="bucket" class="bucket-tag" @click="bucket=''">{{ longBucket(bucket) }} <el-icon><Close/></el-icon></button>
+      <span v-if="data" class="last-sync" :class="{stale:failed}" role="status">
+        <i></i>{{ failed?'更新失败，上次同步':'更新于' }} {{ clock(data.at) }}
+      </span>
     </div>
-
-    <!-- 实时运行状态：通道熔断健康 + 最近请求终态。放在统计容器外：
-         独立数据源自带静默降级，且新装用户统计为空（走空态引导）时依然可见 -->
-    <LiveStatusCard class="mt-4" />
-
-    <!-- 统一异步状态：加载骨架 / 错误重试 / 空数据引导 -->
-    <AsyncContainer
-      :loading="loading"
-      :error="!!loadError"
-      :empty="isEmpty"
-      :error-detail="loadError"
-      error-text="统计数据加载失败"
-      empty-text="该时间范围内还没有任何调用记录"
-      :min-height="320"
-      :skeleton-rows="8"
-      @retry="loadStats"
-    >
-      <!-- 6 卡核心指标矩阵：1 列(<768) / 2 列(768–1280) / 3 列(≥1280) -->
-      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        <el-card v-for="card in statCards" :key="card.label" shadow="never" class="stat-card">
-          <div class="flex items-center text-xs text-secondary gap-1 mb-2">
-            <span>{{ card.icon }} {{ card.label }}</span>
+    <AsyncContainer :loading="!data && loading" :error="!data && failed" :empty="!!data && !data.rows.length"
+      :error-text="local?'本机会话索引暂不可用':'Router 用量暂不可用'" :min-height="360"
+      :empty-text="local?'所选时段没有会话轮次':'所选时段没有可核对的用量记录'" @retry="reload">
+      <template #empty-action>
+        <el-button v-if="days<90" text type="primary" @click="changeDays(90)">查看近 90 天</el-button>
+      </template>
+      <div v-if="data && report" class="report-stack">
+        <section class="metric-strip" aria-label="用量汇总">
+          <div v-for="(item,i) in metrics" :key="item.label" class="stat-card" :style="{'--highlight':'var(--chart-'+[1,2,4,3][i]+')'}">
+            <div class="stat-head"><el-icon><component :is="item.icon"/></el-icon>{{ item.label }}</div>
+            <strong :class="{long:item.value.length>9}" :title="item.title||item.value">{{ item.value }}</strong>
+            <span>{{ item.note }}</span>
           </div>
-          <div :class="['font-bold text-primary tracking-tight truncate', card.big ? 'text-3xl' : 'text-xl']">
-            {{ card.value }}
-            <span v-if="card.suffix" :class="['ml-1', card.suffixClass]">{{ card.suffix }}</span>
-          </div>
-          <div v-if="card.hint" class="text-xs text-secondary mt-1">{{ card.hint }}</div>
-        </el-card>
+        </section>
+        <UsageCharts :data="data" :filter="filter" :bucket="bucket" :report="report" :metric="metric"
+          @bucket="bucket=$event" @model="setModel" @metric="metric=$event"/>
+        <UsageTable :key="scope" :data="data" :report="report" :filter="filter" :bucket="bucket" :hidden="hidden" @model="setModel"/>
       </div>
-
-      <!-- 实时运行状态：通道熔断健康 + 最近请求终态（独立数据源，失败静默） -->
-      <LiveStatusCard class="mt-4" />
-
-      <!-- GitHub 风格活跃热力图 -->
-      <el-card shadow="never" class="chart-card">
-        <template #header>
-          <div class="flex items-center justify-between text-sm font-semibold text-primary flex-wrap gap-2">
-            <span>活跃热力图</span>
-            <div class="flex items-center gap-1.5 text-xs text-secondary font-normal">
-              <span>较少</span>
-              <span class="w-2.5 h-2.5 rounded-sm bg-heat-0"></span>
-              <span class="w-2.5 h-2.5 rounded-sm bg-heat-1"></span>
-              <span class="w-2.5 h-2.5 rounded-sm bg-heat-2"></span>
-              <span class="w-2.5 h-2.5 rounded-sm bg-heat-3"></span>
-              <span class="w-2.5 h-2.5 rounded-sm bg-heat-4"></span>
-              <span>较多</span>
-            </div>
-          </div>
-        </template>
-        <div class="overflow-x-auto py-2">
-          <div class="flex gap-1.5">
-            <div
-              v-for="(col, colIdx) in heatmapColumns"
-              :key="colIdx"
-              class="flex flex-col gap-1.5"
-            >
-              <el-tooltip
-                v-for="cell in col"
-                :key="cell.date"
-                :content="`${cell.date}: ${cell.rounds} 轮交互 · ${cell.tokensFormatted || cell.tokens} Tokens`"
-                placement="top"
-              >
-                <div
-                  class="heatmap-cell"
-                  :class="`bg-heat-${cell.level || 0}`"
-                ></div>
-              </el-tooltip>
-            </div>
-          </div>
-        </div>
-      </el-card>
-
-      <!-- 按天多模型堆叠柱状图 -->
-      <el-card shadow="never" class="chart-card">
-        <template #header>
-          <div class="text-sm font-semibold text-primary">按天 Token 趋势 (多模型堆叠)</div>
-        </template>
-        <div ref="stackedChartRef" class="w-full h-96"></div>
-      </el-card>
-
-      <!-- 详细模型消耗表格 -->
-      <el-card shadow="never" class="chart-card">
-        <template #header>
-          <div class="text-sm font-semibold text-primary">各模型详细消耗 Breakdown</div>
-        </template>
-        <div class="overflow-x-auto">
-          <el-table :data="stats.breakdown || []" style="width: 100%" class="custom-table">
-            <el-table-column prop="model" label="模型名称" min-width="180">
-              <template #default="{ row }">
-                <span class="font-mono font-semibold text-primary">{{ row.model }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column prop="rounds" label="调用次数" width="100" />
-            <el-table-column prop="inputTokens" label="输入 Tokens" width="120" />
-            <el-table-column prop="outputTokens" label="输出 Tokens" width="120" />
-            <el-table-column prop="reasoningTokens" label="思考过程 (Thinking)" width="160">
-              <template #default="{ row }">
-                <span class="text-chart-5 font-mono">{{ row.reasoningTokens || 0 }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column prop="cachedTokens" label="缓存命中" width="120">
-              <template #default="{ row }">
-                <span class="text-success-text font-mono">{{ row.cachedTokens || 0 }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column prop="totalTokens" label="总消耗" width="140">
-              <template #default="{ row }">
-                <span class="font-bold text-info-text">{{ row.totalTokensFormatted || row.totalTokens }}</span>
-              </template>
-            </el-table-column>
-          </el-table>
-        </div>
-      </el-card>
     </AsyncContainer>
+    <p v-if="data?.estimates" class="exclusions">该周期另有 {{ formatted(data.estimates) }} 条估算记录，未计入以上用量。</p>
+    <template v-if="!local">
+      <div class="snapshot-heading"><h2>当前运行情况</h2><span>独立于上方时间筛选</span></div>
+      <div class="live-grid">
+        <section class="stat-panel quotas">
+          <header class="panel-head">
+            <div class="panel-title"><h3>ChatGPT 订阅</h3>
+              <small v-if="nodes">{{ nodes.filter(n=>n.status==='ready').length }} / {{ nodes.length }} 可用</small>
+            </div>
+            <router-link class="text-link" to="/models">查看模型 <el-icon><ArrowRight/></el-icon></router-link>
+          </header>
+          <article v-for="n in nodes" :key="n.code" class="quota-item">
+            <div class="node-title"><el-icon><User/></el-icon>
+              <b>{{ hidden?'节点 '+n.code.slice(-4).toUpperCase():n.label }}</b>
+              <span :class="n.status">{{ stateName[n.status] || stateName.unknown }}</span>
+            </div>
+            <div v-for="[key,label] in quotaKeys" :key="key" class="quota-line">
+              <span>{{ label }}</span>
+              <div class="meter" aria-hidden="true"><i v-if="Number.isFinite(n.quota?.[key])" :style="{width:percent(n.quota[key])}" :class="{low:n.quota[key]<15}"></i></div>
+              <b>{{ percent(n.quota?.[key]) }}</b>
+            </div>
+            <div class="node-time">
+              <span v-if="n.until">预计 {{ displayTime(n.until) }} 恢复</span>
+              <span v-else-if="n.quota?.updated">额度记录于 {{ displayTime(n.quota.updated) }}</span>
+              <span v-else>暂无额度记录</span>
+            </div>
+          </article>
+          <p v-if="!nodes?.length" class="no-snapshot">{{ nodes?'暂无已绑定的 ChatGPT 账号':'账号信息暂不可用' }}</p>
+        </section>
+        <LiveStatusCard ref="live"/>
+      </div>
+    </template>
+    <el-dialog v-model="guide" title="统计口径" width="min(560px,90vw)" :lock-scroll="false">
+      <dl class="explain">
+        <dt>Router 用量</dt>
+        <dd>按本机日期汇总 Router 收到的实际用量。调用次数只计算返回用量的请求。总 Token 已包含缓存和推理。OpenAI 直连和估算记录不计入。</dd>
+        <dt>本机会话</dt>
+        <dd>按轮次开始时间选择未归档的用户会话。一个会话在所选时段只计一次。工具调用包括命令、文件修改、MCP、联网搜索和图像等。累计耗时相加的是有耗时记录的轮次，并行执行的时间会分别计入。</dd>
+        <dd>最近模型是会话当前记录的模型。会话累计 Token 包含该会话以前的用量，不能和 Router 的用量相加。导出沿用当前筛选与名称隐藏设置。</dd>
+        <dt>订阅和转发</dt>
+        <dd>账号额度为最近一次本机记录的剩余百分比。横线代表缺少有效快照。历史用量只记录模型与线路。近期转发及健康状态在路由服务重启后重新累计。</dd>
+      </dl>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, computed, nextTick } from 'vue';
-import { useRouter } from 'vue-router';
-import { getDashboardStats } from '../../api/dashboard.js';
-import { listKeys } from '../../api/keys.js';
-import { listAccounts } from '../../api/accounts.js';
-import { getModels } from '../../api/models.js';
+import { computed, ref, shallowRef, onMounted, onBeforeUnmount } from 'vue';
+import { getUsageStats } from '../../api/dashboard.js';
+import { getDesktopAccounts } from '../../api/models.js';
+import { useStoredFlag } from '../../composables/useStoredFlag.js';
 import AsyncContainer from '../../components/AsyncContainer.vue';
 import LiveStatusCard from '../../components/LiveStatusCard.vue';
-import { useECharts, cssVar, chartColorByIndex } from '../../composables/useECharts.js';
+import { clock, formatted, pretty, providerName, duration } from '../sessions/useSessionMonitor.js';
+import { percent, stateName } from '../sessions/useRouteGraph.js';
+import UsageCharts from './UsageCharts.vue';
+import UsageTable from './UsageTable.vue';
+import { elapsed, ratio, summarize, longBucket } from './usage.js';
+import './dashboard.css';
 
-// ---- 新手引导 · 三步接入（参考开源方案 onboarding）----
-const onboarding = ref({ models: 0, hasKey: false, keyMasked: '', accounts: 0 });
-const onboardingDismissed = ref(false);
-const onboardingVisible = computed(() => !onboardingDismissed.value && (
-  onboarding.value.models === 0 || !onboarding.value.hasKey || onboarding.value.accounts === 0));
-const onboardSteps = computed(() => {
-  const o = onboarding.value;
-  return [
-    { done: o.models > 0, title: '① 添加模型', desc: '从厂商预设一键接入，或手动添加任意 OpenAI 兼容模型', route: '/models', btn: '去添加' },
-    { done: o.hasKey, title: '② 创建 API 密钥', desc: '给你的客户端签发 sk-router- 密钥（Codex / Trae / 任意工具通用）', route: '/keys', btn: '去创建' },
-    { done: o.accounts > 0, title: '③ 绑定订阅账号（可选）', desc: 'ChatGPT / 谷歌 AI 会员一键授权，用订阅额度跑订阅模型', route: '/subscriptions', btn: '去绑定' },
-  ];
-});
-function dismissOnboarding() {
-  onboardingDismissed.value = true;
-  try { localStorage.setItem('onboarding-dismissed', '1'); } catch { /* 无痕模式忽略 */ }
-}
-async function loadOnboarding() {
-  try {
-    const [models, keys, accounts] = await Promise.all([
-      getModels({ skipGlobalError: true }),
-      listKeys({ skipGlobalError: true }),
-      listAccounts({ skipGlobalError: true }).catch(() => ({ accounts: [] })),
-    ]);
-    onboarding.value = {
-      models: Array.isArray(models?.data) ? models.data.length : (models?.models?.length || 0),
-      hasKey: Boolean(keys?.authEnforced) || (Array.isArray(keys?.keys) && keys.keys.length > 0),
-      keyMasked: (Array.isArray(keys?.keys) && keys.keys[0]) ? `${keys.keys[0].prefix || 'sk-router-'}…${keys.keys[0].suffix || ''}` : '',
-      accounts: Array.isArray(accounts?.accounts) ? accounts.accounts.length : 0,
-    };
-  } catch { /* 引导卡片非关键，失败静默 */ }
-}
-
-const router = useRouter();
-const days = ref(30);
-const loading = ref(false);
-const loadError = ref('');
-const stats = ref({
-  metrics: {},
-  heatmap: [],
-  stackedChart: { days: [], models: [], colors: {} },
-  breakdown: [],
-});
-
-const stackedChartRef = ref(null);
-const { setOption: setChartOption } = useECharts(stackedChartRef);
-
-const heatmapColumns = computed(() => {
-  const cells = stats.value.heatmap || [];
-  const cols = [];
-  for (let i = 0; i < cells.length; i += 7) {
-    cols.push(cells.slice(i, i + 7));
-  }
-  return cols;
-});
-
-const isEmpty = computed(() => {
-  const m = stats.value.metrics || {};
-  return !Number(m.totalRounds) && !Number(m.totalTokens);
-});
-
-const statCards = computed(() => {
-  const m = stats.value.metrics || {};
-  const windowLabel = `近 ${days.value} 天`;
-  const estimatedHint = Number(m.estimatedTokens) > 0
-    ? `；另有官方通道估算 ${formatTokens(m.estimatedTokens)} 未计入`
-    : '';
-  return [
-    { icon: '⚡', label: 'tokens 用量', value: m.totalTokensFormatted || '0', big: true, hint: `${windowLabel}真实用量${estimatedHint}（官方 usage 缺失时的请求体量估算不混入，数值偏高）` },
-    { icon: '💬', label: '会话数量（估算）', value: m.totalSessions || 0, big: true, hint: `${windowLabel}；按调用频次聚类估算的任务会话数` },
-    { icon: '✉️', label: '调用次数', value: m.totalRounds || 0, big: true, hint: `${windowLabel}；API 请求次数（智能体一轮任务含多次调用）` },
-    { icon: '📅', label: '活跃天数', value: m.activeDays || 0, big: true, hint: `${windowLabel}内有调用记录的天数` },
-    { icon: '📈', label: '当前连续天数', value: m.consecutiveDays || 0, big: true, hint: '连续每天都有调用的天数' },
-    {
-      icon: '🏆',
-      label: `最常用模型（${windowLabel}）`,
-      value: m.topModel?.model || '暂无数据',
-      big: false,
-      suffix: m.topModel?.percent > 0 ? `${m.topModel.percent}%` : '',
-      suffixClass: 'text-success-text text-base',
-      hint: '按窗口内 tokens 占比；切换 7 天 / 30 天看不同时段',
-    },
+const sources=[{key:'router',icon:'Connection',name:'Router 用量'},{key:'sessions',icon:'Monitor',name:'本机会话'}];
+const periods=[1,7,30,90];
+const quotaKeys=[['short','5 小时剩余'],['week','周额度剩余']];
+const data=shallowRef(null),nodes=shallowRef(null),live=ref(null);
+const scope=ref('router'),days=ref(1),metric=ref('tokens'),filter=ref(''),bucket=ref('');
+const loading=ref(true),failed=ref(false),guide=ref(false),hidden=useStoredFlag('monitor-hide');
+const local=computed(()=>scope.value==='sessions');
+const privacyLabel=computed(()=>hidden.value?'显示会话名称和节点备注':'隐藏会话名称和节点备注');
+const report=computed(()=>data.value?summarize(data.value,filter.value,bucket.value,metric.value):null);
+const displayTime=t=>new Date(t).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
+const metrics=computed(()=>{
+  const r=report.value;
+  if(!r)return [];
+  return local.value ? [
+    {icon:'ChatDotSquare',label:'活跃会话',value:formatted(r.distinct),note:'活跃 '+r.activeDays+' 天'},
+    {icon:'Operation',label:'工具调用',value:formatted(r.tools),note:r.turns?'平均每轮 '+(r.tools/r.turns).toFixed(1)+' 次':'暂无轮次'},
+    {icon:'ChatLineRound',label:'会话轮次',value:formatted(r.turns),note:'完成 '+formatted(r.completed)+' · 失败 '+formatted(r.failed)+' · 中断 '+formatted(r.interrupted)},
+    {icon:'Timer',label:'累计耗时',value:r.timed?elapsed(r.duration):'—',title:r.timed?duration(r.duration):'',
+      note:r.timed?'平均每轮 '+elapsed(r.duration/r.timed):'暂无已结束的轮次'},
+  ] : [
+    {icon:'Coin',label:'总 Token',value:formatted(r.tokens),note:formatted(r.distinct)+' 个模型 · '+r.activeDays+' 个活跃日'},
+    {icon:'Switch',label:'调用次数',value:formatted(r.calls),note:r.calls?'平均 '+formatted(Math.round(r.tokens/r.calls))+' Token / 次':'暂无用量记录'},
+    {icon:'Download',label:'输入 Token',value:formatted(r.input),note:'其中缓存 '+formatted(r.cached)+' · '+ratio(r.cached,r.input)},
+    {icon:'Upload',label:'输出 Token',value:formatted(r.output),note:'其中推理 '+formatted(r.reasoning)+' · '+ratio(r.reasoning,r.output)},
   ];
 });
 
-async function loadStats() {
-  loading.value = true;
-  loadError.value = '';
+let controller,sequence=0,timer;
+async function load(){
+  const seq=++sequence;
+  controller?.abort();
+  controller=new AbortController();
+  loading.value=true;
+  const type=scope.value,period=days.value;
+  if (!local.value) getDesktopAccounts().then(menu=>{
+    if(seq===sequence) nodes.value=Array.isArray(menu.nodes)?menu.nodes.filter(n=>n.kind==='chatgpt'):null;
+  }).catch(()=>{if(seq===sequence)nodes.value=null;});
   try {
-    // 错误态由 AsyncContainer 呈现，跳过全局 toast
-    const res = await getDashboardStats(days.value, { skipGlobalError: true });
-    stats.value = res;
-  } catch (err) {
-    loadError.value = err.response?.data?.error?.message || err.message || '请求失败';
-  } finally {
-    // 必须先翻 loading 让 AsyncContainer 卸下骨架、图表容器挂载，再等一帧渲染。
-    // 之前在 loading 翻转前渲染——容器还在骨架里，ref 为 null 直接 return，趋势图永远空白。
-    loading.value = false;
-    await nextTick();
-    renderStackedChart();
-  }
+    const snapshot=await getUsageStats(type,period,controller.signal);
+    if(seq!==sequence)return;
+    if(snapshot?.scope!==type || snapshot.days!==period || !Array.isArray(snapshot?.rows) || !Array.isArray(snapshot?.buckets)) throw Error('usage');
+    const key=type==='router'?'model':'provider';
+    if(filter.value && !snapshot.rows.some(row=>row[key]===filter.value))filter.value='';
+    if(bucket.value && !snapshot.buckets.includes(bucket.value))bucket.value='';
+    data.value=snapshot;
+    failed.value=false;
+  } catch {
+    if(seq===sequence)failed.value=true;
+  } finally {if(seq===sequence)loading.value=false;}
 }
-
-// token 数人性化：厂商惯例 k / M / B（1,537,436 → 1.5M；423,684,030 → 423.7M）
-function formatTokens(n) {
-  const v = Number(n) || 0;
-  if (v >= 1e9) return (v / 1e9).toFixed(v >= 1e10 ? 0 : 1) + 'B';
-  if (v >= 1e6) return (v / 1e6).toFixed(v >= 1e8 ? 0 : 1) + 'M';
-  if (v >= 1e3) return (v / 1e3).toFixed(v >= 1e4 ? 0 : 1) + 'k';
-  return String(v);
+function setModel(key){
+  filter.value=filter.value===key?'':key;
+  bucket.value='';
 }
-
-function renderStackedChart() {
-  if (!stackedChartRef.value) return;
-  const { days: chartDays, models } = stats.value.stackedChart;
-  // 用户硬性要求：悬停绝不透明/淡化。echarts 5 在 axis tooltip 下仍会对
-  // 非 hover 系列套 blur（透明）状态——series 级禁用 emphasis + blur 强制
-  // opacity 1，双重保险保证柱子任何时刻都是实色。
-  const series = models.map((m, idx) => ({
-    name: m,
-    type: 'bar',
-    stack: 'total',
-    emphasis: { disabled: true },
-    blur: { itemStyle: { opacity: 1 } },
-    itemStyle: { color: chartColorByIndex(idx), opacity: 1 },
-    data: chartDays.map((d) => d.models[m] || 0),
-  }));
-
-  const option = {
-    backgroundColor: 'transparent',
-    color: models.map((_, idx) => chartColorByIndex(idx)),
-    tooltip: {
-      trigger: 'axis',
-      axisPointer: { type: 'line', lineStyle: { color: cssVar('--border-muted'), width: 1 } },
-      // 多模型 tooltip 很高：限制在图表内并允许滚动，不遮标题也不被卡片裁剪
-      confine: true,
-      maxWidth: 360,
-      enterable: true,
-      order: 'valueDesc',
-      // 只列非零模型，避免几十个 0 值淹没重点；全部为 0 时显示总计 0
-      formatter(params) {
-        const list = (params || []).filter((p) => Number(p.value) > 0);
-        const rows = (list.length ? list : params.slice(0, 1)).map((p) => (
-          `${p.marker} ${p.seriesName}&nbsp;&nbsp;<b>${formatTokens(p.value)}</b>`
-        ));
-        return `<div style="font-size:12px">${params[0]?.axisValueLabel || ''}<br/>${rows.join('<br/>')}</div>`;
-      },
-    },
-    legend: {
-      bottom: 0,
-      type: 'scroll',
-      textStyle: { color: cssVar('--text-secondary') },
-      inactiveColor: cssVar('--border-strong', '#636e7b'),
-    },
-    grid: { left: '3%', right: '4%', bottom: '15%', top: '10%', containLabel: true },
-    xAxis: {
-      type: 'category',
-      data: chartDays.map((d) => d.date.slice(5)),
-      axisLine: { lineStyle: { color: cssVar('--border-default') } },
-      axisLabel: { color: cssVar('--text-secondary') },
-    },
-    yAxis: {
-      type: 'value',
-      axisLine: { lineStyle: { color: cssVar('--border-default') } },
-      splitLine: { lineStyle: { color: cssVar('--border-muted') } },
-      axisLabel: { color: cssVar('--text-secondary'), formatter: (v) => formatTokens(v) },
-    },
-    series,
-  };
-
-  setChartOption(option, { notMerge: true });
+function changeScope(key) {
+  if(scope.value===key)return;
+  scope.value=key;
+  filter.value='';bucket.value='';metric.value=local.value?'tools':'tokens';
+  data.value=null;failed.value=false;
+  load();
 }
-
-onMounted(() => {
-  loadStats();
-  // 新手引导：读 localStorage 折叠状态 + 三步完成度
-  try { onboardingDismissed.value = localStorage.getItem('onboarding-dismissed') === '1'; } catch { /* 无痕模式忽略 */ }
-  loadOnboarding();
-});
+function changeDays(next) {
+  if(days.value===next)return;
+  days.value=next;bucket.value='';
+  data.value=null;failed.value=false;load();
+}
+function reload(){load();live.value?.load();}
+function poll(){if(!document.hidden && !loading.value)load();}
+onMounted(()=>{load();timer=setInterval(poll,30000);document.addEventListener('visibilitychange',poll);});
+onBeforeUnmount(()=>{sequence++;controller?.abort();clearInterval(timer);document.removeEventListener('visibilitychange',poll);});
 </script>
-
-<style scoped>
-.onboarding-card {
-  border-color: var(--el-color-primary-light-5);
-  background: linear-gradient(135deg, rgba(64,158,255,0.04), transparent 60%);
-}
-.onboard-step {
-  border: 1px solid var(--border-muted);
-  border-radius: 10px;
-  padding: 0.75rem 0.875rem;
-}
-/* 卡片底色/边框/表格配色已由 main.css 中的 EP 变量统一接管（引用 tokens.css），此处只保留布局差异 */
-.stat-card {
-  border-radius: 12px;
-  min-height: 110px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-/* flex 居中作用于卡片根节点，body 需撑满宽度否则内容挤在左上角 */
-.stat-card :deep(.el-card__body) {
-  width: 100%;
-}
-.chart-card {
-  border-radius: 12px;
-  padding: 1.5rem;
-  margin-top: 1.5rem;
-}
-.heatmap-cell {
-  width: 14px;
-  height: 14px;
-  border-radius: 3px;
-  cursor: pointer;
-  transition: transform 0.15s ease, filter 0.15s ease;
-}
-.heatmap-cell:hover {
-  transform: scale(1.3);
-  filter: brightness(1.2);
-}
-</style>

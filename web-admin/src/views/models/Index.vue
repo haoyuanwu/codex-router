@@ -1,66 +1,44 @@
 <template>
-  <div class="space-y-6">
-    <div class="flex items-center justify-between flex-wrap gap-3">
-      <div>
-        <div class="text-xl font-bold text-primary tracking-wide">自定义模型与路由</div>
-        <div class="text-xs text-secondary mt-1">模型列表 1:1 映射 Codex 桌面端下拉菜单，支持自由分组（可自建/改名/移动）、编辑、删除与真实连通性测速</div>
+  <div class="space-y-6 console-page models-page">
+    <ModelAccounts v-if="menu?.models?.length" :menu="menu" :loading="menuLoading" @refresh="loadMenu"/>
+    <el-alert v-if="menuError" type="warning" :closable="false" show-icon>
+      <template #title>合并菜单暂时无法更新 <el-button text @click="loadMenu">重试</el-button></template>
+    </el-alert>
+    <el-skeleton v-else-if="menuLoading && !menu" :rows="4" animated/>
+    <div class="general-bar">
+      <div class="general-heading">
+        <h2>通用路由</h2>
+        <span>{{ modelGroups.length }} 个分组 · {{ allModels.length }} 个模型</span>
       </div>
-      <div class="flex items-center gap-2 flex-wrap">
-        <el-select
-          v-model="codexDefaultModel"
-          size="small"
-          class="w-52"
-          filterable
-          :loading="codexModelLoading"
-          placeholder="Codex 默认模型"
-        >
-          <el-option
-            v-for="m in codexModelOptions"
-            :key="m.slug"
-            :value="m.slug"
-            :label="`${m.displayName || m.slug} (${m.slug})`"
-          />
-        </el-select>
-        <el-button
-          size="small"
-          type="primary"
-          plain
-          :loading="codexModelSaving"
-          :disabled="!codexDefaultModel"
-          @click="handleSetCodexDefault"
-        >
-          设为 Codex 启动默认
-        </el-button>
-        <el-button size="small" plain @click="openFetchModal">
-          <el-icon class="mr-1"><Download /></el-icon>
-          自动拉取模型
-        </el-button>
-        <el-button size="small" plain @click="showVendorPreset = true">
-          <el-icon class="mr-1"><Shop /></el-icon>
-          一键接入厂商
-        </el-button>
-        <el-button size="small" plain :loading="prefixPlatformSaving" @click="handlePrefixPlatform('add')">
-          <el-icon class="mr-1"><CollectionTag /></el-icon>
-          显示名加平台前缀
-        </el-button>
-        <el-button size="small" plain :loading="prefixPlatformSaving" @click="handlePrefixPlatform('remove')">
-          移除前缀
-        </el-button>
-        <el-button size="small" plain :loading="prefixPlatformSaving" @click="handlePrefixPlatform('rebuild')">
-          重算前缀
-        </el-button>
-        <el-button size="small" plain @click="openGroupManage">
-          <el-icon class="mr-1"><Files /></el-icon>
-          分组管理
-        </el-button>
-        <el-button size="small" plain @click="openRequestLog">
-          <el-icon class="mr-1"><Document /></el-icon>
-          请求日志
-        </el-button>
-        <el-button type="primary" size="small" @click="openAddModal">
-          <el-icon class="mr-1"><Plus /></el-icon>
-          添加自定义模型
-        </el-button>
+      <div class="general-tools">
+        <button class="toggle-groups" v-if="modelGroups.length" @click="groupFold.toggleAll">
+          <el-icon><ArrowUp v-if="groupFold.allOpen.value"/><ArrowDown v-else/></el-icon>
+          {{ groupFold.allOpen.value?'收起分组':'展开分组' }}
+        </button>
+        <el-dropdown trigger="click" placement="bottom-end">
+          <el-button><el-icon class="mr-1"><MoreFilled/></el-icon>更多操作</el-button>
+          <template #dropdown><el-dropdown-menu>
+            <el-dropdown-item @click="openFetchModal">自动拉取模型</el-dropdown-item>
+            <el-dropdown-item @click="showVendorPreset = true">接入厂商</el-dropdown-item>
+            <el-dropdown-item @click="openRequestLog">请求日志</el-dropdown-item>
+            <el-dropdown-item divided :disabled="prefixPlatformSaving" @click="handlePrefixPlatform('add')">显示名加平台前缀</el-dropdown-item>
+            <el-dropdown-item :disabled="prefixPlatformSaving" @click="handlePrefixPlatform('remove')">移除前缀</el-dropdown-item>
+            <el-dropdown-item :disabled="prefixPlatformSaving" @click="handlePrefixPlatform('rebuild')">重算前缀</el-dropdown-item>
+          </el-dropdown-menu></template>
+        </el-dropdown>
+        <el-popover trigger="click" :width="336" placement="bottom-end">
+          <template #reference><el-button><el-icon class="mr-1"><Setting/></el-icon>默认模型</el-button></template>
+          <div class="space-y-3">
+            <div class="text-sm font-semibold text-primary">通用配置默认模型</div>
+            <el-select v-model="codexDefaultModel" filterable :loading="codexModelLoading" placeholder="选择模型">
+              <el-option v-for="m in codexModelOptions" :key="m.slug" :value="m.slug" :label="(m.displayName || m.slug)+' ('+m.slug+')'"/>
+            </el-select>
+            <el-button type="primary" :loading="codexModelSaving" :disabled="!codexDefaultModel" @click="handleSetCodexDefault">保存默认模型</el-button>
+          </div>
+        </el-popover>
+        <el-button @click="openGroupManage"><el-icon class="mr-1"><Files/></el-icon>分组管理</el-button>
+        <el-button @click="showVendorPreset = true"><el-icon class="mr-1"><Connection/></el-icon>接入厂商</el-button>
+        <el-button type="primary" @click="openAddModal"><el-icon class="mr-1"><Plus/></el-icon>添加模型</el-button>
       </div>
     </div>
 
@@ -74,16 +52,18 @@
       @retry="loadModels"
     >
     <div class="space-y-4">
-    <div v-for="group in modelGroups" :key="group.name">
-      <el-card shadow="never" class="group-card">
+    <div v-for="(group,index) in modelGroups" :key="group.name">
+      <el-card shadow="never" class="group-card" :class="{folded:!groupFold.expanded(group.name)}">
         <template #header>
           <div class="flex items-center justify-between flex-wrap gap-2">
             <div class="flex items-center gap-2 min-w-0 flex-wrap">
-              <span class="w-2.5 h-2.5 rounded-full shrink-0" :class="group.dotClass"></span>
-              <span class="font-semibold text-primary text-sm">{{ group.name }}</span>
-              <el-tag size="small" type="info" effect="plain" class="rounded-full text-3xs shrink-0">
-                {{ group.models.length }} 个模型
-              </el-tag>
+              <button class="group-fold" :aria-expanded="groupFold.expanded(group.name)"
+                :aria-controls="'general-models-'+index" @click="groupFold.toggle(group.name)">
+                <el-icon class="group-arrow"><ArrowRight/></el-icon>
+                <i class="w-2.5 h-2.5 rounded-full shrink-0" :class="group.dotClass"></i>
+                <b>{{ group.name }}</b><span>{{ group.models.length }} 个模型</span>
+                <span v-if="!groupFold.expanded(group.name) && selectedInGroup(group).length" class="text-warning">已选 {{ selectedInGroup(group).length }}</span>
+              </button>
               <span
                 v-for="ch in vendorChannelsOf(group)"
                 :key="ch.name"
@@ -100,7 +80,7 @@
                 effect="plain"
                 class="cursor-pointer"
                 @click="openVendorEdit(primaryChannelOf(group))"
-              >🔑 Key 池 {{ vendorPoolKeyTotal(group) }} 把</el-tag>
+              ><el-icon class="mr-1"><Key/></el-icon>密钥池 {{ vendorPoolKeyTotal(group) }} 把</el-tag>
               <el-button v-if="primaryChannelOf(group)" size="small" plain @click="openVendorEdit(primaryChannelOf(group))">
                 <el-icon class="mr-1"><Edit /></el-icon>
                 编辑分组（名称/地址/Key）
@@ -122,7 +102,7 @@
           </div>
         </template>
 
-        <div class="divide-y divide-default">
+        <div class="divide-y divide-default" :id="'general-models-'+index" v-show="groupFold.expanded(group.name)">
           <div
             v-for="m in group.models"
             :key="m.slug"
@@ -670,8 +650,11 @@ my-model=real-vendor-name"
 
 <script setup>
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue';
+import ModelAccounts from './ModelAccounts.vue';
+import { useDisclosure } from '../../composables/useDisclosure.js';
 import { useRoute, useRouter } from 'vue-router';
 import {
+  getDesktopAccounts,
   testModelLatency,
   getModels,
   getModelRouting,
@@ -1508,6 +1491,19 @@ const modelGroups = computed(() => {
 });
 // 分组下拉的候选：现有全部分组名
 const groupNames = computed(() => modelGroups.value.map((g) => g.name));
+const groupFold = useDisclosure('router-general-folds',groupNames);
+const menu=ref(null), menuError=ref(false), menuLoading=ref(false);
+async function loadMenu(){
+  if (menuLoading.value) return;
+  menuLoading.value=true;
+  try {
+    const snapshot=await getDesktopAccounts();
+    if (!Array.isArray(snapshot?.models)) throw Error('desktop menu unavailable');
+    menu.value=snapshot;
+    menuError.value=false;
+  } catch { menuError.value=true; }
+  finally {menuLoading.value=false;}
+}
 
 function formatContextWindow(tokens) {
   if (!tokens || tokens <= 0) return '128k';
@@ -2001,6 +1997,7 @@ async function handleSetCodexDefault() {
 // 厂商预设接入成功后刷新模型列表（新通道/新模型进 catalog）
 function onVendorActivated() {
   loadModels();
+  loadMenu();
 }
 
 // 模型显示名加/去平台前缀（Codex 下拉区分平台，如 opencode/deepseek-v4-pro）
@@ -2056,6 +2053,7 @@ const modelsReady = new Promise((resolve) => { resolveModelsReady = resolve; });
 
 onMounted(() => {
   window.addEventListener('test-all-models', handleTestAll);
+  loadMenu();
   loadModels().finally(resolveModelsReady);
   refreshVendorGroups();
   loadCodexDefaultModel();
@@ -2071,6 +2069,26 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.general-bar,.general-tools,.general-heading,.toggle-groups,.group-fold {
+  display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+}
+.general-heading h2 { font-size:20px; font-weight:620; letter-spacing:.02em; }
+.general-bar { justify-content:space-between; margin-top:32px; margin-bottom:-8px; }
+.general-heading span,.group-fold span { color:var(--text-secondary); font-size:13px; }
+.general-tools { gap:8px; }
+.general-tools :deep(.el-button) { margin-left:0; min-height:36px; padding-inline:12px; font-size:13px; }
+.toggle-groups { min-height:40px; color:var(--info-text); font-size:13px; padding-inline:8px; gap:6px; }
+.group-fold { flex-wrap:nowrap; gap:12px; min-height:44px; padding-right:8px; }
+.group-fold b { font-size:15px; font-weight:560; }
+.group-fold:hover b { color:var(--accent-primary); }
+.group-arrow { color:var(--text-secondary); width:18px; font-size:17px; transform:rotate(90deg); transition:transform .18s; }
+.folded .group-arrow { transform:none; }
+.group-card :deep(.el-card__header) { padding:10px 22px; }
+.group-card.folded :deep(.el-card__header) { border-bottom:0; }
+.group-card.folded :deep(.el-card__body) { display:none; }
+.group-card :deep(.el-card__body) { padding:6px 18px; }
+@media(prefers-reduced-motion:reduce){.group-arrow{transition:none;}}
+
 /* 卡片配色由 main.css 的 EP 变量统一接管（--el-card-* → tokens.css） */
 .latency-fail-tag {
   cursor: help;

@@ -5,8 +5,14 @@ const routes = [
   {
     path: '/',
     component: Layout,
-    redirect: '/dashboard',
+    redirect: '/sessions',
     children: [
+      {
+        path: 'sessions',
+        name: 'Sessions',
+        component: () => import('../views/sessions/Index.vue'),
+        meta: { title: '会话监控', icon: 'Monitor' },
+      },
       {
         path: 'dashboard',
         name: 'Dashboard',
@@ -17,7 +23,7 @@ const routes = [
         path: 'models',
         name: 'Models',
         component: () => import('../views/models/Index.vue'),
-        meta: { title: '分组自定义模型', icon: 'FolderOpened' },
+        meta: { title: '模型与分组', icon: 'FolderOpened' },
       },
       {
         path: 'subscriptions',

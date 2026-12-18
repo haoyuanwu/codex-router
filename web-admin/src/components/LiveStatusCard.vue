@@ -18,13 +18,14 @@
       </div>
     </template>
 
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <div class="live-sections">
       <!-- 通道熔断健康 -->
       <div>
         <div class="text-xs text-secondary mb-2">
           通道健康：
-          <span :class="openChannels.length ? 'text-warning-text font-semibold' : 'text-success-text font-semibold'">
-            {{ openChannels.length ? `${openChannels.length} 个熔断中` : '全部正常' }}
+          <span v-if="!healthReady" class="text-secondary">{{ loading ? '读取中' : '暂不可用' }}</span>
+          <span v-else :class="openChannels.length || observedChannels.length ? 'text-warning-text font-semibold' : 'text-success-text font-semibold'">
+            {{ openChannels.length ? `${openChannels.length} 个熔断中` : observedChannels.length ? '有异常记录' : '正常' }}
           </span>
           <span v-if="!health.enabled" class="ml-1">（熔断器未启用）</span>
         </div>
@@ -46,7 +47,7 @@
             </span>
           </el-tooltip>
         </div>
-        <div v-else class="text-xs text-secondary">暂无通道状态（发起一次请求后出现）</div>
+        <div v-else-if="healthReady" class="text-xs text-secondary">暂无异常通道</div>
       </div>
 
       <!-- 最近请求（终态） -->
@@ -58,7 +59,7 @@
           <span class="text-warning-text font-semibold">{{ windowText(1) }}</span>
           <span class="ml-1 text-secondary">（成功/总数 · 5分钟/1小时）</span>
         </div>
-        <el-table v-if="recent.length" :data="recent" size="small" class="custom-table" max-height="220">
+        <el-table v-if="recentReady && recent.length" :data="recent" size="small" class="custom-table" max-height="220">
           <el-table-column label="时间" width="88">
             <template #default="{ row }">{{ formatTime(row.at) }}</template>
           </el-table-column>
@@ -86,7 +87,7 @@
             </template>
           </el-table-column>
         </el-table>
-        <div v-else class="text-xs text-secondary">暂无请求记录</div>
+        <div v-else class="text-xs text-secondary">{{ recentReady ? '暂无请求记录' : loading ? '读取中' : '请求记录暂不可用' }}</div>
       </div>
     </div>
   </el-card>
@@ -98,6 +99,8 @@ import { ElMessage } from 'element-plus';
 import { getTargetsHealth, resetTargetsHealth, getRecentRequests } from '../api/dashboard.js';
 
 const loading = ref(false);
+const healthReady = ref(false);
+const recentReady = ref(false);
 const health = ref({ enabled: true, channels: [] });
 const recent = ref([]);
 const windows = ref([]);
@@ -105,7 +108,7 @@ let pollTimer = null;
 
 // 只展示「有过状态」的通道：连败过 / 半开 / 熔断中。全绿 closed 无信息量，不占地方
 const observedChannels = computed(() =>
-  (health.value.channels || []).filter((ch) => ch.state !== 'closed' || ch.consecutiveFailures > 0));
+  healthReady.value ? (health.value.channels || []).filter((ch) => ch.state !== 'closed' || ch.consecutiveFailures > 0) : []);
 const openChannels = computed(() => (health.value.channels || []).filter((ch) => ch.state === 'open'));
 
 function tooltipFor(ch) {
@@ -119,7 +122,7 @@ function tooltipFor(ch) {
 
 function windowText(idx) {
   const w = windows.value[idx];
-  if (!w) return '0/0';
+  if (!recentReady.value || !w) return '—';
   return `${w.total - w.failed}/${w.total}`;
 }
 
@@ -136,6 +139,7 @@ function formatDuration(ms) {
 }
 
 async function load() {
+  if (loading.value) return;
   loading.value = true;
   try {
     // 面板装饰性数据：失败静默（skipGlobalError），不弹全局错误
@@ -143,7 +147,9 @@ async function load() {
       getTargetsHealth({ skipGlobalError: true }).catch(() => null),
       getRecentRequests(20, { skipGlobalError: true }).catch(() => null),
     ]);
-    if (h) health.value = h;
+    healthReady.value = Array.isArray(h?.channels);
+    recentReady.value = Array.isArray(r?.items);
+    if (healthReady.value) health.value = h;
     if (r) {
       recent.value = r.items || [];
       windows.value = r.windows || [];
@@ -164,15 +170,17 @@ async function handleResetAll() {
 onMounted(() => {
   load();
   // 30s 轮询：熔断秒级倒计时不需要实时刷新，低频足够
-  pollTimer = setInterval(load, 30_000);
+  pollTimer = setInterval(() => { if (!document.hidden) load(); }, 30_000);
 });
 
 onUnmounted(() => {
   if (pollTimer) clearInterval(pollTimer);
 });
+defineExpose({ load });
 </script>
 
 <style scoped>
+.live-sections { display:grid; gap:16px; grid-template-columns:minmax(0,1fr); }
 .health-chip {
   display: inline-flex;
   align-items: center;

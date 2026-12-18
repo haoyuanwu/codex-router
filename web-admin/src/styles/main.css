@@ -1,7 +1,7 @@
 /*
  * 全局样式入口
  * 1. Tailwind 三件套（原子类由 tailwind.config.js 中的 Token 语义色生成）
- * 2. Element Plus 浅色主题变量接管（全部引用 tokens.css，不再硬编码色值）
+ * 2. Element Plus 暗色主题变量接管（全部引用 tokens.css，不再硬编码色值）
  * 3. 少量组件级样式（弹窗等），颜色一律走 var(--token)
  */
 @tailwind base;
@@ -17,7 +17,7 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* 文本选中色：柔和品牌蓝半透明，替代系统默认高亮蓝 */
+/* 文本选中色：柔和品牌色半透明，替代系统默认高亮蓝 */
 ::selection {
   background-color: rgb(var(--accent-primary-rgb) / 0.22);
   color: var(--text-primary);
@@ -48,62 +48,62 @@ body {
 }
 
 /*
- * Element Plus 变量覆盖（浅色主题）
- * 浅色方案下 EP 默认变量定义在 :root（特异性 0,1,0），
+ * Element Plus 变量覆盖（暗色主题）
+ * 控制台下 EP 默认变量定义在 :root（特异性 0,1,0），
  * 本文件在 element-plus/dist/index.css 之后导入，同特异性靠层叠顺序稳定接管。
  *
- * 语义色的 light-N 派生阶用 color-mix 与白色现场调和，
+ * 语义色的 light-N 派生阶用 color-mix 与背景色现场调和，
  * 保证 plain 按钮 / 标签 / 提示的底色与品牌色同族、清爽不发灰。
  */
 :root {
   /* 品牌色 */
   --el-color-primary: var(--accent-primary);
-  --el-color-primary-light-3: color-mix(in srgb, var(--accent-primary) 70%, white);
-  --el-color-primary-light-5: color-mix(in srgb, var(--accent-primary) 50%, white);
-  --el-color-primary-light-7: color-mix(in srgb, var(--accent-primary) 28%, white);
-  --el-color-primary-light-8: color-mix(in srgb, var(--accent-primary) 18%, white);
-  --el-color-primary-light-9: color-mix(in srgb, var(--accent-primary) 10%, white);
+  --el-color-primary-light-3: color-mix(in srgb, var(--accent-primary) 70%, var(--bg-surface));
+  --el-color-primary-light-5: color-mix(in srgb, var(--accent-primary) 50%, var(--bg-surface));
+  --el-color-primary-light-7: color-mix(in srgb, var(--accent-primary) 28%, var(--bg-surface));
+  --el-color-primary-light-8: color-mix(in srgb, var(--accent-primary) 18%, var(--bg-surface));
+  --el-color-primary-light-9: color-mix(in srgb, var(--accent-primary) 10%, var(--bg-surface));
   --el-color-primary-dark-2: color-mix(in srgb, var(--accent-primary) 82%, black);
 
-  /* 语义色：基色取 Token 实心底，浅底调和白色 */
+  /* 语义色：基色取 Token 实心底，底色调和底色 */
   --el-color-success: var(--success);
-  --el-color-success-light-3: color-mix(in srgb, var(--success) 70%, white);
-  --el-color-success-light-5: color-mix(in srgb, var(--success) 50%, white);
-  --el-color-success-light-7: color-mix(in srgb, var(--success) 28%, white);
-  --el-color-success-light-8: color-mix(in srgb, var(--success) 18%, white);
-  --el-color-success-light-9: color-mix(in srgb, var(--success) 10%, white);
+  --el-color-success-light-3: color-mix(in srgb, var(--success) 70%, var(--bg-surface));
+  --el-color-success-light-5: color-mix(in srgb, var(--success) 50%, var(--bg-surface));
+  --el-color-success-light-7: color-mix(in srgb, var(--success) 28%, var(--bg-surface));
+  --el-color-success-light-8: color-mix(in srgb, var(--success) 18%, var(--bg-surface));
+  --el-color-success-light-9: color-mix(in srgb, var(--success) 10%, var(--bg-surface));
   --el-color-success-dark-2: color-mix(in srgb, var(--success) 82%, black);
 
   --el-color-warning: var(--warning);
-  --el-color-warning-light-3: color-mix(in srgb, var(--warning) 70%, white);
-  --el-color-warning-light-5: color-mix(in srgb, var(--warning) 50%, white);
-  --el-color-warning-light-7: color-mix(in srgb, var(--warning) 28%, white);
-  --el-color-warning-light-8: color-mix(in srgb, var(--warning) 18%, white);
-  --el-color-warning-light-9: color-mix(in srgb, var(--warning) 10%, white);
+  --el-color-warning-light-3: color-mix(in srgb, var(--warning) 70%, var(--bg-surface));
+  --el-color-warning-light-5: color-mix(in srgb, var(--warning) 50%, var(--bg-surface));
+  --el-color-warning-light-7: color-mix(in srgb, var(--warning) 28%, var(--bg-surface));
+  --el-color-warning-light-8: color-mix(in srgb, var(--warning) 18%, var(--bg-surface));
+  --el-color-warning-light-9: color-mix(in srgb, var(--warning) 10%, var(--bg-surface));
   --el-color-warning-dark-2: color-mix(in srgb, var(--warning) 82%, black);
 
   --el-color-danger: var(--danger);
-  --el-color-danger-light-3: color-mix(in srgb, var(--danger) 70%, white);
-  --el-color-danger-light-5: color-mix(in srgb, var(--danger) 50%, white);
-  --el-color-danger-light-7: color-mix(in srgb, var(--danger) 28%, white);
-  --el-color-danger-light-8: color-mix(in srgb, var(--danger) 18%, white);
-  --el-color-danger-light-9: color-mix(in srgb, var(--danger) 10%, white);
+  --el-color-danger-light-3: color-mix(in srgb, var(--danger) 70%, var(--bg-surface));
+  --el-color-danger-light-5: color-mix(in srgb, var(--danger) 50%, var(--bg-surface));
+  --el-color-danger-light-7: color-mix(in srgb, var(--danger) 28%, var(--bg-surface));
+  --el-color-danger-light-8: color-mix(in srgb, var(--danger) 18%, var(--bg-surface));
+  --el-color-danger-light-9: color-mix(in srgb, var(--danger) 10%, var(--bg-surface));
   --el-color-danger-dark-2: color-mix(in srgb, var(--danger) 82%, black);
 
   --el-color-error: var(--danger);
-  --el-color-error-light-3: color-mix(in srgb, var(--danger) 70%, white);
-  --el-color-error-light-5: color-mix(in srgb, var(--danger) 50%, white);
-  --el-color-error-light-7: color-mix(in srgb, var(--danger) 28%, white);
-  --el-color-error-light-8: color-mix(in srgb, var(--danger) 18%, white);
-  --el-color-error-light-9: color-mix(in srgb, var(--danger) 10%, white);
+  --el-color-error-light-3: color-mix(in srgb, var(--danger) 70%, var(--bg-surface));
+  --el-color-error-light-5: color-mix(in srgb, var(--danger) 50%, var(--bg-surface));
+  --el-color-error-light-7: color-mix(in srgb, var(--danger) 28%, var(--bg-surface));
+  --el-color-error-light-8: color-mix(in srgb, var(--danger) 18%, var(--bg-surface));
+  --el-color-error-light-9: color-mix(in srgb, var(--danger) 10%, var(--bg-surface));
   --el-color-error-dark-2: color-mix(in srgb, var(--danger) 82%, black);
 
   --el-color-info: var(--text-secondary);
-  --el-color-info-light-3: color-mix(in srgb, var(--text-secondary) 70%, white);
-  --el-color-info-light-5: color-mix(in srgb, var(--text-secondary) 50%, white);
-  --el-color-info-light-7: color-mix(in srgb, var(--text-secondary) 28%, white);
-  --el-color-info-light-8: color-mix(in srgb, var(--text-secondary) 18%, white);
-  --el-color-info-light-9: color-mix(in srgb, var(--text-secondary) 10%, white);
+  --el-color-info-light-3: color-mix(in srgb, var(--text-secondary) 70%, var(--bg-surface));
+  --el-color-info-light-5: color-mix(in srgb, var(--text-secondary) 50%, var(--bg-surface));
+  --el-color-info-light-7: color-mix(in srgb, var(--text-secondary) 28%, var(--bg-surface));
+  --el-color-info-light-8: color-mix(in srgb, var(--text-secondary) 18%, var(--bg-surface));
+  --el-color-info-light-9: color-mix(in srgb, var(--text-secondary) 10%, var(--bg-surface));
   --el-color-info-dark-2: var(--text-regular);
 
   /* 表面与边框 */
@@ -113,8 +113,8 @@ body {
   --el-fill-color-blank: var(--bg-surface);
   --el-fill-color: var(--bg-surface-2);
   --el-fill-color-light: var(--bg-surface-2);
-  --el-fill-color-lighter: color-mix(in srgb, var(--bg-surface-2) 55%, white);
-  --el-fill-color-extra-light: color-mix(in srgb, var(--bg-surface-2) 35%, white);
+  --el-fill-color-lighter: color-mix(in srgb, var(--bg-surface-2) 55%, var(--bg-surface));
+  --el-fill-color-extra-light: color-mix(in srgb, var(--bg-surface-2) 35%, var(--bg-surface));
   --el-border-color: var(--border-default);
   --el-border-color-light: var(--border-default);
   --el-border-color-lighter: var(--border-muted);
@@ -125,14 +125,14 @@ body {
   --el-text-color-primary: var(--text-primary);
   --el-text-color-regular: var(--text-regular);
   --el-text-color-secondary: var(--text-secondary);
-  --el-text-color-placeholder: color-mix(in srgb, var(--text-secondary) 78%, white);
-  --el-text-color-disabled: color-mix(in srgb, var(--text-secondary) 62%, white);
+  --el-text-color-placeholder: color-mix(in srgb, var(--text-secondary) 78%, var(--bg-surface));
+  --el-text-color-disabled: color-mix(in srgb, var(--text-secondary) 62%, var(--bg-surface));
 
   /* 圆角 */
   --el-border-radius-base: 6px;
 
-  /* 遮罩：浅色下用偏蓝的柔和暗罩，避免死黑压迫感 */
-  --el-overlay-color-lighter: rgba(35, 48, 68, 0.45);
+  /* 遮罩：暗色下用偏蓝的柔和暗罩，避免死黑压迫感 */
+  --el-overlay-color-lighter: rgba(2, 11, 11, 0.68);
 
   /* 输入框 */
   --el-input-bg-color: var(--bg-surface);
@@ -160,18 +160,18 @@ body {
 
   /* 分段单选（OAuth 弹窗三模式 Tab 等） */
   --el-radio-button-checked-bg-color: var(--accent-primary);
-  --el-radio-button-checked-text-color: #ffffff;
+  --el-radio-button-checked-text-color: var(--bg-canvas);
   --el-radio-button-checked-border-color: var(--accent-primary);
 }
 
-/* ---- 卡片层次感：柔和投影 + hover 微浮起（浅色下层级靠阴影而非边框硬度） ---- */
+/* ---- 卡片层次感：柔和投影 + hover 微浮起（暗色下层级靠阴影而非边框硬度） ---- */
 .el-card {
-  box-shadow: 0 1px 2px rgba(35, 48, 68, 0.04), 0 2px 8px rgba(35, 48, 68, 0.04);
+  box-shadow: 0 1px 2px rgba(0, 10, 10, 0.04), 0 2px 8px rgba(0, 10, 10, 0.04);
   transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
 }
 .el-card:hover {
   border-color: var(--border-strong);
-  box-shadow: 0 2px 4px rgba(35, 48, 68, 0.05), 0 8px 20px rgba(35, 48, 68, 0.07);
+  box-shadow: 0 2px 4px rgba(0, 10, 10, 0.05), 0 8px 20px rgba(0, 10, 10, 0.07);
 }
 
 /* ---- 标签：统一中等圆角与字重，弱化边框硬度 ---- */
@@ -191,10 +191,10 @@ body {
   transform: translateY(1px);
 }
 .el-button--primary:not(.is-link):not(.is-plain):not(.is-text) {
-  box-shadow: 0 1px 2px rgba(35, 48, 68, 0.08), 0 2px 6px rgb(var(--accent-primary-rgb) / 0.25);
+  box-shadow: 0 1px 2px rgba(0, 10, 10, 0.08), 0 2px 6px rgb(var(--accent-primary-rgb) / 0.25);
 }
 .el-button--primary:not(.is-link):not(.is-plain):not(.is-text):hover {
-  box-shadow: 0 2px 4px rgba(35, 48, 68, 0.08), 0 4px 12px rgb(var(--accent-primary-rgb) / 0.32);
+  box-shadow: 0 2px 4px rgba(0, 10, 10, 0.08), 0 4px 12px rgb(var(--accent-primary-rgb) / 0.32);
 }
 
 /* ---- 输入框聚焦：品牌色柔光晕，反馈更清晰 ---- */
@@ -219,8 +219,8 @@ body {
   border: 1px solid var(--border-muted);
   border-radius: 14px;
   box-shadow:
-    0 20px 40px -12px rgba(35, 48, 68, 0.22),
-    0 8px 16px -8px rgba(35, 48, 68, 0.12);
+    0 20px 40px -12px rgba(0, 10, 10, 0.22),
+    0 8px 16px -8px rgba(0, 10, 10, 0.12);
 }
 .custom-dialog-pro .el-dialog__header {
   border-bottom: 1px solid var(--border-muted);
@@ -255,5 +255,5 @@ body {
 /* ---- 全局消息：柔和阴影与圆角 ---- */
 .el-message {
   border-radius: 10px;
-  box-shadow: 0 6px 20px rgba(35, 48, 68, 0.14);
+  box-shadow: 0 6px 20px rgba(0, 10, 10, 0.14);
 }

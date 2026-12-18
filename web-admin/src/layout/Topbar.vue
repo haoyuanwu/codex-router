@@ -12,10 +12,14 @@
       >
         <el-icon :size="20"><Expand /></el-icon>
       </el-button>
+      <el-icon class="text-accent"><component :is="route.meta.icon"/></el-icon>
       <span class="text-base font-semibold text-primary truncate">{{ currentRouteTitle }}</span>
     </div>
 
     <div class="flex items-center gap-2 md:gap-3 shrink-0 flex-wrap justify-end">
+      <el-button v-if="route.name === 'Sessions'" text type="primary" @click="router.push('/dashboard')">
+        <el-icon class="mr-1"><DataAnalysis /></el-icon>使用统计
+      </el-button>
       <!-- 网关离线横幅（重启窗口/进程退出时由请求拦截器置位） -->
       <transition name="offline-fade">
         <div v-if="appStore.gatewayOffline" class="offline-banner" role="alert">
@@ -25,6 +29,7 @@
       </transition>
 
       <el-button
+        v-if="route.name !== 'Sessions'"
         plain
         size="small"
         :loading="testingAll"
@@ -37,15 +42,16 @@
       </el-button>
 
       <el-button
-        type="primary"
+        v-if="route.name !== 'Sessions'"
+        plain
         size="small"
         :loading="appStore.restarting"
-        aria-label="优雅重启服务"
-        title="优雅重启服务"
+        aria-label="重启路由服务"
+        title="重启路由服务"
         @click="appStore.restartService()"
       >
         <el-icon class="sm:mr-1"><Refresh /></el-icon>
-        <span class="hidden sm:inline">{{ appStore.restarting ? `重启中 (${appStore.restartTimeLeft}s)...` : '优雅重启服务' }}</span>
+        <span class="hidden sm:inline">{{ appStore.restarting ? `重启中 (${appStore.restartTimeLeft}s)...` : '重启路由服务' }}</span>
       </el-button>
     </div>
   </el-header>

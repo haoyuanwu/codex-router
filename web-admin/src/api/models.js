@@ -1,5 +1,12 @@
 import request from './request.js';
 
+// A local, read-only view of supported model IDs per opaque account code.
+export function getDesktopAccounts() {
+  return request.get('/desktop-menu', {
+    params: { accounts: 1 }, headers: { 'X-Router-Monitor': '1' }, skipGlobalError: true,
+  });
+}
+
 export function getModelRouting(config = {}) {
   return request({
     url: '/model-routing',

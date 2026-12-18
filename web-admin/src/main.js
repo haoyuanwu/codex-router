@@ -10,6 +10,7 @@ import router from './router/index.js';
 // 设计 Token 必须先于其他样式导入，Tailwind 语义类与 EP 变量均引用其中的 CSS 变量
 import './styles/tokens.css';
 import './styles/main.css';
+import './styles/console.css';
 import { useAppStore } from './stores/app.js';
 import { bindAppStore } from './api/request.js';
 

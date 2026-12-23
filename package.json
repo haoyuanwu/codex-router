@@ -1,34 +1,33 @@
 {
   "name": "codex-router",
   "version": "1.15.4",
-  "description": "Codex 桌面端本地多模型路由代理，支持官方 GPT、DeepSeek、Qwen 共存 + 视觉中继",
+  "description": "Codex 多厂商直连配置与只读会话监控桌面端",
   "type": "module",
   "main": "codex-router.mjs",
   "bin": {
     "codex-router": "codex-router.mjs"
   },
   "scripts": {
-    "start": "bash scripts/start-router.sh",
-    "stop": "bash scripts/stop-router.sh",
-    "restart": "bash scripts/restart-router.sh",
-    "status": "bash scripts/status-router.sh",
-    "test": "node --test \"test/*.test.mjs\"",
-    "test:integration": "bash scripts/test-router.sh",
-    "restore:official": "bash scripts/restore-official.sh",
-    "restore:custom": "bash scripts/restore-custom.sh"
+    "start": "node codex-router.mjs",
+    "test": "node --test \"scripts/check-*.test.mjs\"",
+    "desktop": "electron desktop/main.cjs",
+    "desktop:panel": "npm --prefix web-admin run build -- --outDir ../desktop/.build/web --emptyOutDir",
+    "desktop:mac": "npm run desktop:panel && electron-builder --config desktop/build.yml --mac --publish never",
+    "desktop:win": "npm run desktop:panel && electron-builder --config desktop/build.yml --win --publish never"
   },
   "keywords": [
     "codex",
-    "openai",
-    "deepseek",
-    "qwen",
-    "router",
-    "proxy",
-    "vision-relay"
+    "electron",
+    "monitor"
   ],
   "author": "",
   "license": "MIT",
   "engines": {
     "node": ">=24"
-  }
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "private": true
 }

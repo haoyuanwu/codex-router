@@ -30,14 +30,14 @@
     </header>
 
     <div class="data-stamp">
-      <span>{{ local?'按轮次开始时间统计未归档的用户会话':'仅统计经过 Router 且返回用量的请求' }}</span>
+      <span>{{ local?'按轮次开始时间统计未归档的用户会话':scope==='models'?'按本机记录时间汇总能归属到模型的用量':'仅显示旧版数据库中的历史用量' }}</span>
       <button v-if="bucket" class="bucket-tag" @click="bucket=''">{{ longBucket(bucket) }} <el-icon><Close/></el-icon></button>
       <span v-if="data" class="last-sync" :class="{stale:failed}" role="status">
         <i></i>{{ failed?'更新失败，上次同步':'更新于' }} {{ clock(data.at) }}
       </span>
     </div>
     <AsyncContainer :loading="!data && loading" :error="!data && failed" :empty="!!data && !data.rows.length"
-      :error-text="local?'本机会话索引暂不可用':'Router 用量暂不可用'" :min-height="360"
+      :error-text="local?'本机会话索引暂不可用':'用量记录暂不可用'" :min-height="360"
       :empty-text="local?'所选时段没有会话轮次':'所选时段没有可核对的用量记录'" @retry="reload">
       <template #empty-action>
         <el-button v-if="days<90" text type="primary" @click="changeDays(90)">查看近 90 天</el-button>
@@ -56,46 +56,18 @@
       </div>
     </AsyncContainer>
     <p v-if="data?.estimates" class="exclusions">该周期另有 {{ formatted(data.estimates) }} 条估算记录，未计入以上用量。</p>
-    <template v-if="!local">
-      <div class="snapshot-heading"><h2>当前运行情况</h2><span>独立于上方时间筛选</span></div>
-      <div class="live-grid">
-        <section class="stat-panel quotas">
-          <header class="panel-head">
-            <div class="panel-title"><h3>ChatGPT 订阅</h3>
-              <small v-if="nodes">{{ nodes.filter(n=>n.status==='ready').length }} / {{ nodes.length }} 可用</small>
-            </div>
-            <router-link class="text-link" to="/models">查看模型 <el-icon><ArrowRight/></el-icon></router-link>
-          </header>
-          <article v-for="n in nodes" :key="n.code" class="quota-item">
-            <div class="node-title"><el-icon><User/></el-icon>
-              <b>{{ hidden?'节点 '+n.code.slice(-4).toUpperCase():n.label }}</b>
-              <span :class="n.status">{{ stateName[n.status] || stateName.unknown }}</span>
-            </div>
-            <div v-for="[key,label] in quotaKeys" :key="key" class="quota-line">
-              <span>{{ label }}</span>
-              <div class="meter" aria-hidden="true"><i v-if="Number.isFinite(n.quota?.[key])" :style="{width:percent(n.quota[key])}" :class="{low:n.quota[key]<15}"></i></div>
-              <b>{{ percent(n.quota?.[key]) }}</b>
-            </div>
-            <div class="node-time">
-              <span v-if="n.until">预计 {{ displayTime(n.until) }} 恢复</span>
-              <span v-else-if="n.quota?.updated">额度记录于 {{ displayTime(n.quota.updated) }}</span>
-              <span v-else>暂无额度记录</span>
-            </div>
-          </article>
-          <p v-if="!nodes?.length" class="no-snapshot">{{ nodes?'暂无已绑定的 ChatGPT 账号':'账号信息暂不可用' }}</p>
-        </section>
-        <LiveStatusCard ref="live"/>
-      </div>
-    </template>
+    <p v-if="scope==='models' && (data?.partial || data?.missing)" class="exclusions">
+      部分会话记录缺失或计数不连续，仅汇总可核实的用量。实际计费以厂商账单为准。
+    </p>
     <el-dialog v-model="guide" title="统计口径" width="min(560px,90vw)" :lock-scroll="false">
       <dl class="explain">
-        <dt>Router 用量</dt>
-        <dd>按本机日期汇总 Router 收到的实际用量。调用次数只计算返回用量的请求。总 Token 已包含缓存和推理。OpenAI 直连和估算记录不计入。</dd>
+        <dt>模型用量</dt>
+        <dd>根据 Codex 保存的模型和 Token 记录，统计未归档用户会话中的用量。重复快照、无法确认所属轮次的用量和旧版会话不计入。记录条数不代表厂商请求次数。</dd>
         <dt>本机会话</dt>
         <dd>按轮次开始时间选择未归档的用户会话。一个会话在所选时段只计一次。工具调用包括命令、文件修改、MCP、联网搜索和图像等。累计耗时相加的是有耗时记录的轮次，并行执行的时间会分别计入。</dd>
-        <dd>最近模型是会话当前记录的模型。会话累计 Token 包含该会话以前的用量，不能和 Router 的用量相加。导出沿用当前筛选与名称隐藏设置。</dd>
-        <dt>订阅和转发</dt>
-        <dd>账号额度为最近一次本机记录的剩余百分比。横线代表缺少有效快照。历史用量只记录模型与线路。近期转发及健康状态在路由服务重启后重新累计。</dd>
+        <dd>最近模型来自会话索引。累计 Token 包含所选时段以外的历史用量，不能再与模型用量相加。导出沿用当前筛选和隐私设置。</dd>
+        <dt>历史用量</dt>
+        <dd>直接读取旧版用量库，排除估算记录。模型和历史两项统计各自独立，不合并计算。</dd>
       </dl>
     </el-dialog>
   </div>
@@ -104,27 +76,26 @@
 <script setup>
 import { computed, ref, shallowRef, onMounted, onBeforeUnmount } from 'vue';
 import { getUsageStats } from '../../api/dashboard.js';
-import { getDesktopAccounts } from '../../api/models.js';
 import { useStoredFlag } from '../../composables/useStoredFlag.js';
 import AsyncContainer from '../../components/AsyncContainer.vue';
-import LiveStatusCard from '../../components/LiveStatusCard.vue';
 import { clock, formatted, pretty, providerName, duration } from '../sessions/useSessionMonitor.js';
-import { percent, stateName } from '../sessions/useRouteGraph.js';
 import UsageCharts from './UsageCharts.vue';
 import UsageTable from './UsageTable.vue';
 import { elapsed, ratio, summarize, longBucket } from './usage.js';
 import './dashboard.css';
 
-const sources=[{key:'router',icon:'Connection',name:'Router 用量'},{key:'sessions',icon:'Monitor',name:'本机会话'}];
+const sources=[
+  {key:'models',icon:'DataAnalysis',name:'模型用量'},
+  {key:'sessions',icon:'Monitor',name:'本机会话'},
+  {key:'router',icon:'Clock',name:'历史用量'},
+];
 const periods=[1,7,30,90];
-const quotaKeys=[['short','5 小时剩余'],['week','周额度剩余']];
-const data=shallowRef(null),nodes=shallowRef(null),live=ref(null);
-const scope=ref('router'),days=ref(1),metric=ref('tokens'),filter=ref(''),bucket=ref('');
+const data=shallowRef(null);
+const scope=ref('models'),days=ref(1),metric=ref('tokens'),filter=ref(''),bucket=ref('');
 const loading=ref(true),failed=ref(false),guide=ref(false),hidden=useStoredFlag('monitor-hide');
 const local=computed(()=>scope.value==='sessions');
-const privacyLabel=computed(()=>hidden.value?'显示会话名称和节点备注':'隐藏会话名称和节点备注');
+const privacyLabel=computed(()=>hidden.value?'显示会话名称':'隐藏会话名称');
 const report=computed(()=>data.value?summarize(data.value,filter.value,bucket.value,metric.value):null);
-const displayTime=t=>new Date(t).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false});
 const metrics=computed(()=>{
   const r=report.value;
   if(!r)return [];
@@ -136,7 +107,7 @@ const metrics=computed(()=>{
       note:r.timed?'平均每轮 '+elapsed(r.duration/r.timed):'暂无已结束的轮次'},
   ] : [
     {icon:'Coin',label:'总 Token',value:formatted(r.tokens),note:formatted(r.distinct)+' 个模型 · '+r.activeDays+' 个活跃日'},
-    {icon:'Switch',label:'调用次数',value:formatted(r.calls),note:r.calls?'平均 '+formatted(Math.round(r.tokens/r.calls))+' Token / 次':'暂无用量记录'},
+    {icon:'Switch',label:'用量记录',value:formatted(r.calls),note:r.calls?'平均 '+formatted(Math.round(r.tokens/r.calls))+' Token / 条':'暂无用量记录'},
     {icon:'Download',label:'输入 Token',value:formatted(r.input),note:'其中缓存 '+formatted(r.cached)+' · '+ratio(r.cached,r.input)},
     {icon:'Upload',label:'输出 Token',value:formatted(r.output),note:'其中推理 '+formatted(r.reasoning)+' · '+ratio(r.reasoning,r.output)},
   ];
@@ -149,14 +120,11 @@ async function load(){
   controller=new AbortController();
   loading.value=true;
   const type=scope.value,period=days.value;
-  if (!local.value) getDesktopAccounts().then(menu=>{
-    if(seq===sequence) nodes.value=Array.isArray(menu.nodes)?menu.nodes.filter(n=>n.kind==='chatgpt'):null;
-  }).catch(()=>{if(seq===sequence)nodes.value=null;});
   try {
     const snapshot=await getUsageStats(type,period,controller.signal);
     if(seq!==sequence)return;
     if(snapshot?.scope!==type || snapshot.days!==period || !Array.isArray(snapshot?.rows) || !Array.isArray(snapshot?.buckets)) throw Error('usage');
-    const key=type==='router'?'model':'provider';
+    const key=type==='sessions'?'provider':'model';
     if(filter.value && !snapshot.rows.some(row=>row[key]===filter.value))filter.value='';
     if(bucket.value && !snapshot.buckets.includes(bucket.value))bucket.value='';
     data.value=snapshot;
@@ -172,6 +140,7 @@ function setModel(key){
 function changeScope(key) {
   if(scope.value===key)return;
   scope.value=key;
+  days.value=key==='router'?90:1;
   filter.value='';bucket.value='';metric.value=local.value?'tools':'tokens';
   data.value=null;failed.value=false;
   load();
@@ -181,7 +150,7 @@ function changeDays(next) {
   days.value=next;bucket.value='';
   data.value=null;failed.value=false;load();
 }
-function reload(){load();live.value?.load();}
+function reload(){load();}
 function poll(){if(!document.hidden && !loading.value)load();}
 onMounted(()=>{load();timer=setInterval(poll,30000);document.addEventListener('visibilitychange',poll);});
 onBeforeUnmount(()=>{sequence++;controller?.abort();clearInterval(timer);document.removeEventListener('visibilitychange',poll);});

@@ -24,7 +24,7 @@ models.json
 ._*
 Thumbs.db
 
-# �ܹ��������ļ�
+# 本机环境变量
 .env
 
 # 浏览器验收临时目录
@@ -32,17 +32,6 @@ Thumbs.db
 
 # 本地验证产物（Playwright 截图/脚本/日志）
 output/
-
-# 第三方依赖目录：默认不入库；例外——Cursor 内置网关（cursor2api，MIT）源码
-# 必须随仓库分发，否则开源用户 clone 后找不到网关、功能不可用。
-external/*
-!external/cursor2api/
-# cursor2api 自身的运行产物/依赖不入库
-external/cursor2api/node_modules/
-external/cursor2api/dist/
-external/cursor2api/*.log
-external/cursor2api/*.db
-external/cursor2api/.env
 
 # 运行时目录（含 desktop-menu.key 等本地密钥，绝不提交）
 .runtime/
@@ -98,3 +87,14 @@ docs/plans/
 scripts/.watchdog-state
 scripts/.watchdog-maintenance
 .freeze-test/
+
+# 桌面端构建工具锁定版本，产物不进入仓库
+!/package-lock.json
+!/AGENTS.md
+*.key
+/direct/
+/chatgpt-quota/
+/config.json
+*.toml
+/desktop/.build/
+/release/

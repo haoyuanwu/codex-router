@@ -1,0 +1,104 @@
+{
+  "_AsyncContainer-!~{008}~.js": {
+    "file": "assets/AsyncContainer-jFMCZ0zi.css",
+    "src": "_AsyncContainer-!~{008}~.js"
+  },
+  "_AsyncContainer-DFYWAmMk.js": {
+    "file": "assets/AsyncContainer-DFYWAmMk.js",
+    "name": "AsyncContainer",
+    "imports": [
+      "index.html"
+    ],
+    "css": [
+      "assets/AsyncContainer-jFMCZ0zi.css"
+    ]
+  },
+  "_desktop-DRP53lmm.js": {
+    "file": "assets/desktop-DRP53lmm.js",
+    "name": "desktop"
+  },
+  "_usage-DIHMAoEh.js": {
+    "file": "assets/usage-DIHMAoEh.js",
+    "name": "usage"
+  },
+  "_useSessionMonitor-BTg67Okc.js": {
+    "file": "assets/useSessionMonitor-BTg67Okc.js",
+    "name": "useSessionMonitor",
+    "imports": [
+      "index.html"
+    ]
+  },
+  "index.html": {
+    "file": "assets/index-ycxQjmV5.js",
+    "name": "index",
+    "src": "index.html",
+    "isEntry": true,
+    "dynamicImports": [
+      "src/views/sessions/Index.vue",
+      "src/views/dashboard/Index.vue",
+      "src/views/subscriptions/Index.vue",
+      "src/views/models/Index.vue"
+    ],
+    "css": [
+      "assets/index-CcUvhC7J.css"
+    ]
+  },
+  "src/views/dashboard/Index.vue": {
+    "file": "assets/Index-BwvkhK4x.js",
+    "name": "Index",
+    "src": "src/views/dashboard/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_AsyncContainer-DFYWAmMk.js",
+      "_useSessionMonitor-BTg67Okc.js",
+      "_usage-DIHMAoEh.js"
+    ],
+    "css": [
+      "assets/Index-D9WIlZCk.css"
+    ]
+  },
+  "src/views/models/Index.vue": {
+    "file": "assets/Index-BcQMxn7a.js",
+    "name": "Index",
+    "src": "src/views/models/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_desktop-DRP53lmm.js",
+      "_AsyncContainer-DFYWAmMk.js",
+      "_useSessionMonitor-BTg67Okc.js"
+    ],
+    "css": [
+      "assets/Index-CUBrLmnd.css"
+    ]
+  },
+  "src/views/sessions/Index.vue": {
+    "file": "assets/Index-BDnFPUpE.js",
+    "name": "Index",
+    "src": "src/views/sessions/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "index.html",
+      "_useSessionMonitor-BTg67Okc.js",
+      "_usage-DIHMAoEh.js"
+    ],
+    "css": [
+      "assets/Index-onVeVHT6.css"
+    ]
+  },
+  "src/views/subscriptions/Index.vue": {
+    "file": "assets/Index-DxXabw0a.js",
+    "name": "Index",
+    "src": "src/views/subscriptions/Index.vue",
+    "isDynamicEntry": true,
+    "imports": [
+      "_AsyncContainer-DFYWAmMk.js",
+      "_desktop-DRP53lmm.js",
+      "index.html"
+    ],
+    "css": [
+      "assets/Index-DzSTVbdd.css"
+    ]
+  }
+}

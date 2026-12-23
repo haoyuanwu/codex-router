@@ -20,31 +20,20 @@ const routes = [
         meta: { title: '使用统计', icon: 'DataAnalysis' },
       },
       {
-        path: 'models',
-        name: 'Models',
-        component: () => import('../views/models/Index.vue'),
-        meta: { title: '模型与分组', icon: 'FolderOpened' },
-      },
-      {
         path: 'subscriptions',
         name: 'Subscriptions',
         component: () => import('../views/subscriptions/Index.vue'),
-        meta: { title: '平台会员订阅授权', icon: 'Key' },
+        meta: { title: 'ChatGPT 额度', icon: 'User' },
       },
       {
-        path: 'keys',
-        name: 'Keys',
-        component: () => import('../views/keys/Index.vue'),
-        meta: { title: 'API 密钥管理', icon: 'Lock' },
-      },
-      {
-        path: 'settings',
-        name: 'Settings',
-        component: () => import('../views/settings/Index.vue'),
-        meta: { title: '系统与路由配置', icon: 'Setting' },
+        path: 'models',
+        name: 'Models',
+        component: () => import('../views/models/Index.vue'),
+        meta: { title: '模型管理', icon: 'FolderOpened' },
       },
     ],
   },
+  { path:'/:pathMatch(.*)*', redirect:'/sessions' },
 ];
 
 const router = createRouter({

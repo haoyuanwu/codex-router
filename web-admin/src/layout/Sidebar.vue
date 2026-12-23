@@ -1,13 +1,11 @@
 <template>
   <el-aside class="sidebar-root" :class="{mini:collapsed}" :width="collapsed ? '68px' : '220px'">
-    <button class="brand-button" type="button" :aria-label="'Codex Router · ' + versionLabel + '，查看更新'"
-      :title="'Codex Router · '+versionLabel" @click="emit('check-update')">
+    <router-link class="brand-button" to="/sessions" aria-label="Codex Monitor 会话监控">
       <span class="orb-brand" aria-hidden="true"><i></i><i></i></span>
       <span v-if="!collapsed" class="brand-text">
-        <strong>Codex Router</strong><small>{{ versionLabel }}</small>
+        <strong>Codex Monitor</strong><small>本机控制台</small>
       </span>
-      <i v-if="hasUpdate" class="update-dot" title="有新版本"></i>
-    </button>
+    </router-link>
     <nav class="nav-scroll" id="router-navigation" aria-label="主导航">
       <el-menu :default-active="$route.path" router class="custom-menu" @select="emitNavigate">
         <template v-for="group in menuGroups" :key="group.title">
@@ -33,7 +31,7 @@
         <span v-if="!collapsed">收起导航</span>
       </button>
       <el-tooltip :content="statusLabel" placement="right" :disabled="!collapsed">
-        <div role="status" class="gateway" :aria-label="statusLabel" :class="{online:serviceOnline,offline:appStore.gatewayOffline}">
+        <div role="status" class="gateway" :aria-label="statusLabel" :class="{online:serviceOnline,offline:appStore.offline}">
           <i></i><span v-if="!collapsed">{{ statusLabel }}</span>
         </div>
       </el-tooltip>
@@ -42,76 +40,25 @@
 </template>
 
 <script setup>
-import { computed, ref, onMounted } from 'vue';
-import { Monitor, DataAnalysis, FolderOpened, Key, Setting, Lock } from '@element-plus/icons-vue';
+import { computed } from 'vue';
+import { Monitor, DataAnalysis, User, FolderOpened } from '@element-plus/icons-vue';
 import { useAppStore } from '../stores/app.js';
-import { getRouterStatus } from '../api/system.js';
 
-const props = defineProps({
-  canToggle: Boolean,
-  collapsed: { type: Boolean, default: false },
-  version: { type: String, default: '' },
-  hasUpdate: { type: Boolean, default: false },
-  updateInfo: { type: Object, default: null },
-  // 面板构建指纹：有产物 commit 时版本号旁缀短 commit，证明面板与源码同版
-  panelBuild: { type: Object, default: null },
-});
-const emit = defineEmits(['toggle', 'navigate', 'check-update']);
-
-// 真实服务状态：gatewayOffline 由请求拦截器在网关失联时置位（此前是写死的
-// 恒绿假状态——服务死了侧栏还显示「正在运行」，2026-09-13 审计实锤）
+defineProps({canToggle:Boolean,collapsed:Boolean});
+const emit = defineEmits(['toggle', 'navigate']);
 const appStore = useAppStore();
-const serviceOnline = computed(() => !appStore.gatewayOffline && !!routerPort.value);
-const routerPort = ref(null);
-onMounted(async () => {
-  try {
-    const res = await getRouterStatus({ skipGlobalError: true });
-    const port = Number(res?.port);
-    if (Number.isInteger(port) && port >= 1 && port <= 65535) routerPort.value = port;
-  } catch { /* 无真实端口时不显示数字 */ }
-});
-const statusLabel = computed(() => appStore.gatewayOffline ? '路由服务连接中断'
-  : serviceOnline.value ? '路由运行中 · ' + routerPort.value : '路由状态待确认');
-
-// 版本徽标：常规态「vX.Y.Z · 产物短 commit」证明面板与源码同版；
-// 有更新时不缀 commit——那是当前旧产物的 commit，缀上会被误读成更新目标的版本。
-const versionLabel = computed(() => {
-  if (!props.version) return '本地路由';
-  if (props.hasUpdate) {
-    return '可更新到 v' + (props.updateInfo?.latest || '').replace(/^v/i, '');
-  }
-  const commit = props.panelBuild?.artifact?.commit || '';
-  return commit ? `v${props.version} · ${commit}` : `v${props.version}`;
-});
-
+const serviceOnline = computed(() => appStore.online);
+const statusLabel = computed(() => appStore.offline ? '监控连接中断'
+  : serviceOnline.value ? '本机监控 · 15730' : '正在连接');
 const menuGroups = [
-  {
-    title: '运行概览',
-    items: [
-      { index: '/sessions', label: '会话监控', icon: Monitor },
-      { index: '/dashboard', label: '使用统计', icon: DataAnalysis },
-    ],
-  },
-  {
-    title: '路由管理',
-    items: [{ index: '/models', label: '模型管理与分组', icon: FolderOpened }],
-  },
-  {
-    title: '账号与凭证',
-    items: [
-      { index: '/subscriptions', label: '平台订阅管理', icon: Key },
-      { index: '/keys', label: 'API 密钥管理', icon: Lock },
-    ],
-  },
-  {
-    title: '系统管理',
-    items: [{ index: '/settings', label: '系统与路由配置', icon: Setting }],
-  },
+  { title:'运行概览', items:[
+    { index:'/sessions', label:'会话监控', icon:Monitor },
+    { index:'/dashboard', label:'使用统计', icon:DataAnalysis },
+    { index:'/subscriptions', label:'ChatGPT 额度', icon:User },
+  ]},
+  { title:'直连配置', items:[{ index:'/models', label:'模型管理', icon:FolderOpened }] },
 ];
-
-function emitNavigate() {
-  emit('navigate');
-}
+function emitNavigate() { emit('navigate'); }
 </script>
 
 <style scoped>
@@ -125,7 +72,7 @@ function emitNavigate() {
   display:flex; align-items:center; flex:none; width:100%; gap:12px; white-space:nowrap;
 }
 .brand-button {
-  height:var(--console-bar-height,68px); padding-inline:20px 12px; text-align:left;
+  text-decoration:none; height:var(--console-bar-height,68px); padding-inline:20px 12px; text-align:left;
   border-bottom:1px solid var(--border-muted); position:relative;
 }
 .brand-button:hover .orb-brand { scale:1.07; }

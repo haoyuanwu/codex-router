@@ -5,7 +5,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSessionMonitor } from '../lib/live-sessions.mjs';
-import { createRequestLogStore } from '../lib/request-log.mjs';
 
 function setup(t) {
   const dir=mkdtempSync(join(tmpdir(),'router-session-deck-'));
@@ -15,17 +14,17 @@ function setup(t) {
   state.exec('CREATE TABLE threads(id,name,model_provider,model,updated_at_ms,archived,thread_source,tokens_used)');
   history.exec('CREATE TABLE thread_turns(thread_id,turn_id,status,started_at,completed_at,rollout_ordinal); CREATE TABLE thread_items(thread_id,turn_id,item_type,rollout_ordinal,item_json)');
   const uuid=i=>'01234567-1234-1234-1234-'+String(i).padStart(12,'0');
-  const log=createRequestLogStore(), monitor=createSessionMonitor(dir,log);
+  const monitor=createSessionMonitor(dir);
   const now=Date.now();
   function add(i,count,active=true){
     const thread=uuid(i), turn=uuid(i+5000);
-    state.prepare('INSERT INTO threads VALUES(?,?,?,?,?,0,?,?)').run(thread,'','codex-router','gpt-a',now-i,'user',100*i);
+    state.prepare('INSERT INTO threads VALUES(?,?,?,?,?,0,?,?)').run(thread,'','vendor','model-a',now-i,'user',100*i);
     history.prepare('INSERT INTO thread_turns VALUES(?,?,?,?,?,?)').run(thread,turn,active?'inProgress':'completed',Math.floor(now/1000)-120,active?null:Math.floor(now/1000),1);
     for(let j=1;j<=count;j++) history.prepare('INSERT INTO thread_items VALUES(?,?,?,?,?)').run(thread,turn,j%2?'commandExecution':'mcpToolCall',j,'not-visible');
     history.prepare('INSERT INTO thread_items VALUES(?,?,?,?,?)').run(thread,turn,'agentMessage',count+1,'not-visible');
     return {thread,turn,id:thread.slice(-10)};
   }
-  return {history,state,monitor,add,log};
+  return {history,state,monitor,add};
 }
 
 test('Card snapshots keep all active totals separate and include at most the selected history row',t=>{
@@ -53,15 +52,13 @@ test('Card snapshots keep all active totals separate and include at most the sel
   assert.equal(next.details[b.id].byKind.files,1);
 });
 
-test('Completion, pending requests, empty list and explicit history selection use the right rows',t=>{
-  const {add,monitor,history,log}=setup(t);
+test('Completion, empty list and explicit history selection use the right rows',t=>{
+  const {add,monitor,history}=setup(t);
   const a=add(1,0),b=add(2,5,false);
   assert.equal(monitor('',true).details[a.id].tools,0);
-  const req=log.begin({identity:{thread:b.thread,turn:b.turn},model:'gpt-a',path:'/v1/responses'});
-  monitor.invalidate();
-  assert.equal(monitor('',true).details[b.id].tools,5);
+  assert.equal(monitor('',true).details[b.id],undefined);
+  assert.equal(monitor(b.id,true).details[b.id].tools,5);
   history.exec("UPDATE thread_turns SET status='completed',completed_at=1");
-  log.finish(req,{status:'ok'});
   monitor.invalidate();
   const empty=monitor('',true);
   assert.deepEqual(empty.details,{});

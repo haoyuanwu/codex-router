@@ -103,7 +103,7 @@ const local=computed(()=>props.data.scope==='sessions');
 const lifetimeNote='会话累计 Token 包含所选时段以外的历史用量。';
 const columns=computed(()=>(local.value?
   [['title','会话'],['model','最近模型'],['turns','轮次'],['tools','工具调用'],['completed','完成轮次'],['duration','累计耗时'],['lifetimeTokens','会话累计 Token']]
-  :[['title','模型 / 线路'],['calls','调用次数'],['input','输入'],['cached','其中缓存'],['output','输出'],['reasoning','其中推理'],['tokens','总 Token'],['fraction','用量占比']])
+  :[['title','模型 / 提供商'],['calls','用量记录'],['input','输入'],['cached','其中缓存'],['output','输出'],['reasoning','其中推理'],['tokens','总 Token'],['fraction','用量占比']])
   .map(([key,name])=>({key,name,sortable:key!=='title' && key!=='model' && key!=='fraction'})));
 const pageSize=8;
 const sortKey=ref(local.value?'tools':'tokens'),descending=ref(true),openKey=ref(''),search=ref(''),page=ref(1);
@@ -114,9 +114,9 @@ const sorted=computed(()=>{
     ...row, key:row.id, other:row.turns-row.completed-row.interrupted-row.failed,
     title:props.hidden || !row.name?'会话 '+row.id.slice(-6).toUpperCase():row.name,
   } : {
-    ...row, key:row.model, title:pretty(row.model), route:row.targets.map(modelTarget).join(' / '),
+    ...row, key:row.model, title:pretty(row.model), route:[...new Set(row.targets.map(props.data.scope==='models'?providerName:modelTarget))].join(' / '),
     fraction:props.report.tokens?row.tokens*100/props.report.tokens:0,
-  }).filter(r=>!term||[r.title,r.model,pretty(r.model),providerName(r.provider)].join(' ').toLowerCase().includes(term))
+  }).filter(r=>!term||[r.title,r.model,r.route,pretty(r.model),providerName(r.provider)].join(' ').toLowerCase().includes(term))
     .sort((a,b)=>{
       const aVal=a[sortKey.value], bVal=b[sortKey.value];
       if (aVal==null || bVal==null) return Number(aVal==null)-Number(bVal==null);
@@ -138,13 +138,13 @@ function download(){
     ...sorted.value.map(r=>[r.title,providerName(r.provider),r.model,r.turns,r.completed,r.failed,r.interrupted,r.other,r.tools,...Object.keys(toolLabels).map(k=>r.byKind[k]||0),
       r.timed?r.duration:'',r.lifetimeTokens,timeOf(r.last)]),
   ]:[
-    ['模型','线路','调用次数','输入Token','其中缓存','输出Token','其中推理','总Token','用量占比'],
+    ['模型','提供商','用量记录','输入Token','其中缓存','输出Token','其中推理','总Token','用量占比'],
     ...sorted.value.map(r=>[r.model,r.route,r.calls,r.input,r.cached,r.output,r.reasoning,r.tokens,ratio(r.tokens,props.report.tokens)]),
   ];
   const blob=new Blob([csv(table)],{type:'text/csv;charset=utf-8'});
   const link=document.createElement('a');
   const range=props.bucket||[props.data.buckets[0].slice(0,10),props.data.buckets.at(-1).slice(0,10)].join('_');
-  link.download=(local.value?'本机会话':'Router用量')+'-'+range+'.csv';
+  link.download=(local.value?'本机会话':props.data.scope==='models'?'模型用量':'历史用量')+'-'+range+'.csv';
   link.href=URL.createObjectURL(blob);
   link.click();
   setTimeout(()=>URL.revokeObjectURL(link.href),1500);

@@ -1,748 +1,149 @@
 <template>
-  <div class="space-y-6 console-page subscriptions-page">
-    <div class="flex items-center justify-between">
-      <div>
-        <div class="text-xl font-bold text-primary tracking-wide">订阅账号</div>
-        <div class="text-xs text-secondary mt-1">管理订阅授权、账号优先级与独立代理。</div>
-      </div>
-    </div>
-
-    <!-- 分平台面板（统一异步状态：骨架 / 错误重试 / 内容） -->
-    <AsyncContainer
-      :loading="loading"
-      :error="!!loadError"
-      :error-detail="loadError"
-      error-text="订阅账号列表加载失败"
-      :min-height="260"
-      @retry="loadAllAccounts"
-    >
-    <div class="space-y-4">
-    <!-- 登录过期警示：后端在凭据被上游吊销(401)时标记 auth_expired，需用户重新授权 -->
-    <el-alert
-      v-if="expiredAccounts.length > 0"
-      type="error"
-      :closable="false"
-      show-icon
-    >
-      <template #title>
-        {{ expiredAccounts.length }} 个账号登录已过期，对应订阅模型暂不可用，请重新授权
-      </template>
-      <div v-for="acc in expiredAccounts" :key="acc.id" class="text-xs mt-1 leading-relaxed">
-        <span class="font-semibold">{{ acc.alias }}</span>
-        <span v-if="acc.email" class="ml-1">({{ acc.email }})</span>
-        <span v-if="acc.metadata?.lastAuthError" class="ml-2 opacity-75">{{ acc.metadata.lastAuthError }}</span>
-      </div>
-    </el-alert>
-    <el-card
-      v-for="platform in visiblePlatforms"
-      :key="platform.provider"
-      shadow="never"
-      class="platform-card"
-    >
-      <template #header>
-        <div class="flex items-center justify-between flex-wrap gap-3">
-          <div class="flex items-center gap-3 min-w-0">
-            <div
-              class="platform-badge"
-              :class="platform.iconClass"
-            >{{ platform.icon }}</div>
-            <div class="min-w-0">
-              <div class="font-semibold text-primary text-sm">{{ platform.title }}</div>
-              <div class="text-xs text-secondary mt-0.5 leading-relaxed">{{ platform.subtitle }}</div>
-            </div>
-          </div>
-          <div class="flex items-center gap-2 shrink-0">
-            <el-button
-              v-if="platform.provider === 'chatgpt-web'"
-              size="small"
-              @click="webImportMode = 'token'; openDialog('chatgpt-web')"
-            >导入 token</el-button>
-            <el-button type="primary" size="small" class="shrink-0" @click="webImportMode = 'oauth'; openDialog(platform.provider)">
-              <el-icon class="mr-1"><Plus /></el-icon>
-              {{ platform.actionLabel }}
-            </el-button>
-          </div>
+  <div class="console-page subscriptions-page">
+    <el-alert v-if="!available" type="info" show-icon :closable="false"
+      title="请在 Codex Monitor 桌面应用的「ChatGPT 额度」中授权和查看账号。"/>
+    <AsyncContainer v-else :loading="loading" :error="!!loadError" error-text="无法读取授权账号"
+      :error-detail="loadError" @retry="load">
+      <header class="toolbar">
+        <div>
+          <h2>已授权账号 <span>{{ accounts.length }}</span></h2>
+          <p>各账号独立查询 Codex 额度，保留 Codex 当前登录。</p>
         </div>
-      </template>
-
-      <div v-if="getAccounts(platform.provider).length > 0" class="space-y-3">
-        <div v-for="acc in getAccounts(platform.provider)" :key="acc.id" class="account-item">
-          <div class="flex items-center justify-between flex-wrap gap-2">
-            <div class="min-w-0">
-              <span class="font-semibold text-primary text-sm break-all">{{ acc.alias }}</span>
-              <span v-if="acc.email" class="text-xs text-secondary ml-2 break-all">({{ acc.email }})</span>
-            </div>
-            <div class="flex items-center gap-2 flex-wrap">
-              <el-tag v-if="acc.metadata?.planType" type="warning" size="small" effect="plain">
-                {{ acc.metadata.planType }}
-              </el-tag>
-              <el-tag :type="statusMeta(acc).type" size="small" effect="plain">{{ statusMeta(acc).label }}</el-tag>
-              <el-popover placement="bottom" :width="440" trigger="click" popper-class="proxy-edit-popover" @show="initProxyEdit(acc)">
-                <template #reference>
-                  <el-tag
-                    :type="acc.proxy?.enabled ? 'success' : 'info'"
-                    size="small"
-                    effect="plain"
-                    class="cursor-pointer max-w-full"
-                  >
-                    <span class="truncate">{{ acc.proxy?.enabled && acc.proxy?.url ? '已启用独立网络代理' : '未设独立网络代理' }}</span>
-                  </el-tag>
-                </template>
-                <div class="space-y-2">
-                  <div class="text-xs font-semibold text-primary">账号独立代理（选协议 → 填地址端口，或直接粘贴节点链接）</div>
-                  <ProxyConfigEditor
-                    v-model="proxyEdit[acc.id]"
-                    :allow-global="false"
-                    size="small"
-                  />
-                  <div class="flex items-center justify-end">
-                    <el-button
-                      size="small"
-                      type="primary"
-                      :loading="proxySavingId === acc.id"
-                      @click="handleSetProxy(acc)"
-                    >保存代理</el-button>
-                  </div>
-                  <div class="text-3xs text-secondary">谷歌订阅走 OAuth 账号授权，无需代理也可用；此代理仅作用于该账号的出站请求。清空全部字段保存 = 恢复直连</div>
-                </div>
-              </el-popover>
-            </div>
-          </div>
-
-          <!-- 登录过期：展示被标记的时间与上游原因，引导重新授权 -->
-          <div v-if="acc.status === 'auth_expired'" class="text-xs text-danger mt-2">
-            {{ acc.metadata?.lastAuthError || '凭据被上游拒绝 (401)' }}
-            <span v-if="acc.metadata?.lastAuthErrorAt"> · 标记于 {{ formatQuotaReset(acc.metadata.lastAuthErrorAt) }}</span>
-          </div>
-
-          <!-- 额度：ChatGPT=上游真实 5h/周窗口；谷歌=本地周计数+限流说明 -->
-          <div class="mt-3">
-            <div class="flex items-center justify-between text-xs text-secondary mb-1.5">
-              <span>额度</span>
-              <el-button size="small" text type="primary" :loading="quotaLoading[acc.id]" @click="loadQuota(acc, { force: true })">刷新</el-button>
-            </div>
-
-            <!-- ChatGPT：按窗口实际时长展示（primary/secondary 语义随账号状态变化） -->
-            <template v-if="acc.provider === 'openai' && quotaData[acc.id]?.ok">
-              <div class="text-[11px] text-secondary mb-1">
-                套餐 <span class="font-medium text-primary">{{ (quotaData[acc.id].planType || acc.metadata?.planType || '—').toUpperCase() }}</span>
-                <template v-if="quotaData[acc.id].activeLimit"> · 当前生效限制 <span class="font-medium">{{ quotaData[acc.id].activeLimit }}</span></template>
-                <template v-if="quotaData[acc.id].creditsBalance && quotaData[acc.id].creditsBalance !== '0'"> · 余额 {{ quotaData[acc.id].creditsBalance }}</template>
-              </div>
-              <template v-for="(row, rowIndex) in [quotaData[acc.id].fiveHour, quotaData[acc.id].weekly]" :key="rowIndex">
-                <div v-if="row && Number(row.windowMinutes) > 0" class="quota-row">
-                  <span class="quota-label">{{ quotaRowLabel(row) }}</span>
-                  <el-progress
-                    :percentage="row.usedPercent ?? 0"
-                    :stroke-width="8"
-                    :show-text="false"
-                    :color="quotaBarColor(row.usedPercent)"
-                    class="flex-1"
-                  />
-                  <span class="quota-value font-mono">
-                    {{ row.usedPercent != null ? row.usedPercent.toFixed(1) + '%' : '—' }}
-                    <template v-if="row.resetsAt"> · {{ formatQuotaReset(row.resetsAt) }} 重置</template>
-                  </span>
-                </div>
-              </template>
-              <div class="text-[11px] text-secondary mt-1">
-                进度条显示已用额度。窗口重置后，该账号可再次参与选择。
-              </div>
-            </template>
-            <div v-else-if="acc.provider === 'openai'" class="text-[11px] text-secondary">
-              {{ quotaData[acc.id]?.error || '点「刷新」探测该账号的实时额度：路由会自动发一条最小请求，约几秒出结果' }}
-            </div>
-
-            <!-- Copilot：copilot_internal/user 快照（legacy 三类 + AI Credits 字段并存） -->
-            <template v-if="acc.provider === 'copilot' && quotaData[acc.id]?.ok">
-              <div class="text-[11px] text-secondary mb-1">
-                套餐 <span class="font-medium text-primary">{{ (quotaData[acc.id].plan || 'copilot').toUpperCase() }}</span>
-                <template v-if="quotaData[acc.id].sku"> · {{ quotaData[acc.id].sku }}</template>
-              </div>
-              <template v-for="(row, key) in (quotaData[acc.id].snapshots || {})" :key="key">
-                <div v-if="row && (Number(row.entitlement) > 0 || row.percent_remaining != null)" class="quota-row">
-                  <span class="quota-label">{{ copilotSnapshotLabel(key) }}</span>
-                  <el-progress
-                    :percentage="copilotUsedPercent(row)"
-                    :stroke-width="8"
-                    :show-text="false"
-                    :color="quotaBarColor(copilotUsedPercent(row))"
-                    class="flex-1"
-                  />
-                  <span class="quota-value font-mono">
-                    <template v-if="row.unlimited === true">不限</template>
-                    <template v-else>
-                      {{ Number.isFinite(Number(row.remaining)) ? Number(row.remaining).toFixed(0) : '—' }}<template v-if="Number(row.entitlement) > 0"> / {{ Number(row.entitlement).toFixed(0) }}</template>
-                    </template>
-                  </span>
-                </div>
-              </template>
-              <div class="text-[11px] text-secondary mt-1">
-                快照为上游内部口径（2026-06 起按 token 计费的 AI Credits）；真实余额以 GitHub 计费页为准
-              </div>
-            </template>
-            <div v-else-if="acc.provider === 'copilot'" class="text-[11px] text-secondary">
-              {{ quotaData[acc.id]?.error || '点「刷新」拉取 Copilot 额度快照' }}
-            </div>
-
-            <!-- 谷歌 / 其他：本地周计数 -->
-            <template v-if="acc.provider !== 'openai' && acc.provider !== 'copilot'">
-              <div class="text-xs text-secondary">
-                本周已用 <span class="font-mono">{{ acc.quota?.used || 0 }}</span> 次请求
-                <template v-if="acc.quota?.resetsAt > 0"> · {{ formatQuotaReset(acc.quota.resetsAt) }} 重置</template>
-              </div>
-              <div class="text-[11px] text-secondary mt-1 leading-relaxed">
-                谷歌订阅无公开配额接口（按分钟/按模型限额）；触发限流时路由自动换账号，约 1 分钟自动恢复
-              </div>
-            </template>
-
-            <div v-if="acc.status === 'cooldown' && acc.cooldownUntil" class="text-xs text-warning mt-1">
-              预计 {{ formatQuotaReset(acc.cooldownUntil) }} 恢复
-            </div>
-          </div>
-
-          <!-- 额度消耗顺序：数字越小越先消耗该账号的订阅额度（空 = 自动按套餐档位） -->
-          <div class="mt-3 flex items-center gap-2 flex-wrap">
-            <span class="text-xs text-secondary">额度消耗顺序</span>
-            <el-input-number
-              :model-value="accountPriorityValue(acc)"
-              :min="0"
-              :max="99"
-              size="small"
-              controls-position="right"
-              class="!w-24"
-              :placeholder="'自动'"
-              @change="(value) => handleSetPriority(acc, value)"
-            />
-            <span class="text-[11px] text-secondary">数值越小越优先。留空按 50 处理，同优先级比较可用额度。</span>
-          </div>
-
-          <div class="mt-3 flex items-center justify-end gap-2 flex-wrap">
-            <el-button
-              v-if="platform.provider === 'google'"
-              size="small"
-              type="primary"
-              plain
-              :loading="googleSetupLoading"
-              @click="handleGoogleSetup"
-            >
-              一键接入路由通道
-            </el-button>
-            <el-button size="small" plain :loading="fetchingModelsId === acc.id" @click="handleFetchModels(acc, platform)">
-              <el-icon class="mr-1"><Lightning /></el-icon>
-              拉取上游可用模型
-            </el-button>
-            <el-button size="small" type="danger" plain @click="handleDelete(acc)">
-              删除
-            </el-button>
-          </div>
-
-          <!-- 拉取到的可用模型：显示名 + 可复制模型 ID + 逐模型真实测试 -->
-          <div v-if="fetchedModels[acc.id]" class="mt-3 border-t border-muted pt-3">
-            <div class="text-xs text-secondary mb-2">
-              可用模型（{{ fetchedModels[acc.id].length }}）——「复制」拿模型 ID，填到任意 OpenAI 兼容客户端（Base URL 用路由地址）即可使用
-            </div>
-            <div v-if="acc.provider === 'chatgpt-web'" class="text-2xs text-warning-text mb-2">
-              网页会话通道的模型 ID 带 web- 前缀（如 web-gpt-5-6）——复制下方 ID 直接使用即可；不带前缀的同名模型走 ChatGPT 订阅（Codex）额度池，两条额度相互独立
-            </div>
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-1.5">
-              <div
-                v-for="m in fetchedModels[acc.id]"
-                :key="m.name"
-                class="account-model-row"
-              >
-                <span class="font-medium text-primary text-xs truncate min-w-0" :title="m.displayName || m.name">
-                  {{ m.displayName || m.name }}
-                </span>
-                <el-tooltip :content="`模型 ID：${apiModelId(acc, m.name)}（点击复制）`" placement="top" :show-after="200">
-                  <code class="account-model-id" @click="copyModelId(apiModelId(acc, m.name))">{{ apiModelId(acc, m.name) }}</code>
-                </el-tooltip>
-                <el-tooltip content="复制模型 ID" placement="top" :show-after="200">
-                  <el-button size="small" text class="!px-1 shrink-0" @click="copyModelId(apiModelId(acc, m.name))">
-                    <el-icon><DocumentCopy /></el-icon>
-                  </el-button>
-                </el-tooltip>
-                <el-button
-                  size="small"
-                  text
-                  type="primary"
-                  class="model-test-btn shrink-0"
-                  :loading="testingModels.has(`${acc.id}/${m.name}`)"
-                  @click="handleTestModel(acc, m.name)"
-                >
-                  测试
-                </el-button>
-                <span
-                  v-if="modelTestResults[`${acc.id}/${m.name}`]"
-                  :class="modelTestResults[`${acc.id}/${m.name}`].ok ? 'text-success' : 'text-danger'"
-                  class="text-xs min-w-0 truncate"
-                  :title="modelTestResults[`${acc.id}/${m.name}`].note || modelTestResults[`${acc.id}/${m.name}`].error"
-                >
-                  {{ modelTestResults[`${acc.id}/${m.name}`].ok ? '✓' : '✗' }} {{ modelTestResults[`${acc.id}/${m.name}`].ok ? (modelTestResults[`${acc.id}/${m.name}`].latencyMs + 'ms') : (modelTestResults[`${acc.id}/${m.name}`].error || '').slice(0, 40) }}
-                </span>
-              </div>
-            </div>
-          </div>
+        <div class="actions">
+          <el-button v-if="accounts.length > 1" :disabled="busy" @click="refresh()">
+            <el-icon><RefreshRight/></el-icon>全部刷新
+          </el-button>
+          <el-button v-if="accounts.length" :disabled="busy" type="primary" @click="change('login')">
+            <el-icon><Plus/></el-icon>添加账号
+          </el-button>
         </div>
-      </div>
-      <div v-else class="empty-hint">{{ platform.emptyHint }}</div>
-    </el-card>
+      </header>
 
-    <!-- 原生工具模式：状态总览 + 指标摘要 + 逐账号开关 + 三步设置向导 -->
-    <NativeToolsCard />
-    </div>
+      <section v-if="pending === 'login'" class="authorizing" role="status">
+        <el-icon class="is-loading"><Loading/></el-icon>
+        <div>
+          <strong>请在系统浏览器中完成 ChatGPT 授权</strong>
+          <p>{{ pendingId ? '请选择原账号和工作区。' : '添加其他账号时，请在登录页选择相应账号和工作区。' }}</p>
+        </div>
+        <el-button :loading="canceling" @click="cancel">取消授权</el-button>
+      </section>
+      <el-alert v-if="notice" type="warning" show-icon :title="notice" @close="notice=''"/>
+      <el-card v-if="!accounts.length && pending !== 'login'" shadow="never">
+        <el-empty :image-size="84" description="授权后可查看各账号的剩余额度和重置时间">
+          <el-button type="primary" :disabled="busy" @click="change('login')">
+            <el-icon><Plus/></el-icon>授权 ChatGPT 账号
+          </el-button>
+        </el-empty>
+      </el-card>
+
+      <el-card v-for="account in accounts" :key="account.id" shadow="never">
+        <template #header>
+          <div class="account-head">
+            <div class="identity">
+              <h3>
+                <el-icon class="section-icon"><User/></el-icon>
+                {{ account.address }}
+                <el-tag v-if="account.plan" size="small" effect="plain">{{ account.plan }}</el-tag>
+                <span v-if="account.workspace">{{ account.workspace }}</span>
+                <span v-if="duplicateLabel(account)">#{{ account.id.slice(0,6) }}</span>
+              </h3>
+              <p v-if="account.snapshot">{{ account.error ? '上次成功查询' : '更新于' }} {{ dateTime(account.snapshot.at) }}</p>
+            </div>
+            <div class="actions">
+              <el-button size="small" plain :loading="pending === 'refresh' && account.id === pendingId"
+                :disabled="busy" @click="refresh([account])"><el-icon><RefreshRight/></el-icon>刷新额度</el-button>
+              <el-button size="small" text :disabled="busy" @click="change('login', account.id)">重新授权</el-button>
+              <el-button size="small" type="danger" text :disabled="busy" @click="change('remove', account.id)">移除</el-button>
+            </div>
+          </div>
+        </template>
+        <div class="details">
+          <el-alert v-if="account.error" :title="account.error" type="warning" show-icon :closable="false"/>
+          <el-alert v-if="account.snapshot?.restricted" title="该账号当前无法使用套餐内额度。" type="warning" show-icon :closable="false"/>
+          <section v-for="(group,i) in account.snapshot?.groups" :key="i" class="quota-group">
+            <h4>{{ group.name }}
+              <span v-if="group.blocked" class="warning">已触及使用限制</span>
+              <span v-if="group.balance">积分余额 {{ group.balance }}</span>
+            </h4>
+            <div class="windows">
+              <div v-for="(item,j) in group.windows" :key="j" class="quota-window">
+                <div class="quota-label">
+                  <span>{{ windowLabel(item.minutes,j) }}剩余</span>
+                  <strong :class="{ warning:item.used >= 100 }">{{ remaining(item.used) }}%</strong>
+                </div>
+                <el-progress :aria-label="windowLabel(item.minutes,j)+'剩余额度'" :stroke-width="7"
+                  :percentage="remaining(item.used)" :show-text="false"/>
+                <p v-if="!item.reset">未提供重置时间</p>
+                <p v-else-if="item.reset <= now" class="warning">已到重置时间，请刷新额度</p>
+                <p v-else>{{ dateTime(item.reset) }} 重置</p>
+              </div>
+            </div>
+          </section>
+          <p v-if="!account.snapshot && !account.error" role="status">
+            {{ pendingId === account.id ? '正在查询额度…' : '等待刷新额度' }}
+          </p>
+        </div>
+      </el-card>
+      <p class="foot"><el-icon><Lock/></el-icon>授权由本机 Codex CLI 管理。移除账号仅清除此应用保存的授权。</p>
     </AsyncContainer>
-
-    <!-- 全自动 OAuth 登录弹窗组件 -->
-    <OAuthDialog
-      v-model="showOAuthModal"
-      :provider="currentProvider"
-      @success="loadAllAccounts"
-    />
-
-    <!-- ChatGPT 网页会话账号导入弹窗（token 粘贴，非 OAuth） -->
-    <WebAccountImportDialog
-      v-model="showWebImportModal"
-      @success="loadAllAccounts"
-    />
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue';
-import ProxyConfigEditor from '../../components/ProxyConfigEditor.vue';
-import { listAccounts, deleteAccount, fetchAccountModels, testAccountModel, setupGoogleChannel, setAccountPriority, setAccountProxy, getAccountQuota } from '../../api/accounts.js';
-import { ElMessage, ElMessageBox } from 'element-plus';
-import OAuthDialog from './components/OAuthDialog.vue';
-import WebAccountImportDialog from './components/WebAccountImportDialog.vue';
-import NativeToolsCard from './components/NativeToolsCard.vue';
+import { onMounted, onUnmounted, ref } from 'vue';
 import AsyncContainer from '../../components/AsyncContainer.vue';
+import { useQuotaAccounts } from './useQuotaAccounts.js';
 
-const loading = ref(true);
-const loadError = ref('');
+const { available, accounts, busy, loading, loadError, notice, pending, pendingId, canceling,
+  load, change, refresh, cancel } = useQuotaAccounts();
 
-const showOAuthModal = ref(false);
-const showWebImportModal = ref(false);
-// chatgpt-web 卡片主按钮 = 一键 OAuth；次级「导入 token」按钮置位时走粘贴弹窗
-const webImportMode = ref('oauth');
-const currentProvider = ref('google');
-const accounts = ref([]);
-const fetchingModelsId = ref(null);
-const fetchedModels = reactive({});
-const fetchedModelSource = reactive({});
-
-// 平台标识统一为字母徽标 + 品牌 Token 色（tokens.css --brand-*），替代旧版 emoji + 硬编码高饱和色
-const platforms = [
-  {
-    provider: 'claude',
-    hidden: true, // 账号被封无法测试，暂时从面板隐藏（后端 OAuth/轮换功能保留，去掉 hidden 即可恢复）
-    icon: 'C',
-    iconClass: 'bg-brand-claude/15 text-brand-claude',
-    title: 'Claude (Anthropic) 订阅管理',
-    subtitle: 'Claude Code 官方 OAuth 协议一键授权，自动发现组织与账号邮箱，Token 自动续期',
-    actionLabel: '授权 Claude 账号',
-    emptyHint: '暂未绑定 Claude 账号，点击右上角一键授权',
-  },
-  {
-    provider: 'google',
-    icon: 'G',
-    iconClass: 'bg-brand-google/15 text-brand-google',
-    title: 'Google (Gemini) 订阅管理',
-    subtitle: 'Google 账号一键登录，自动识别订阅套餐（Pro/Ultra）与项目，登录状态自动续期',
-    actionLabel: '登录 Google 账号 (一键授权)',
-    emptyHint: '暂未绑定 Google 账号，点击右上角一键 OAuth 登录',
-  },
-  {
-    provider: 'openai',
-    icon: 'O',
-    iconClass: 'bg-brand-openai/15 text-brand-openai',
-    title: 'ChatGPT (OpenAI) 订阅授权',
-    subtitle: 'Codex Router 会跳过已耗尽额度的账号，优先使用支持同一 GPT 模型的可用账号。',
-    actionLabel: '登录 ChatGPT 账号 (一键授权)',
-    emptyHint: '暂未绑定 ChatGPT 账号，点击右上角一键授权',
-  },
-  {
-    provider: 'chatgpt-web',
-    icon: 'W',
-    iconClass: 'bg-brand-openai/15 text-emerald-600',
-    title: 'ChatGPT 网页会话通道（实验）',
-    subtitle: '把 ChatGPT 网页对话额度转成 API：一键 OAuth 授权绑定（推荐，token 自动续期），也可粘贴网页版 access_token。注意：网页协议属灰区用法，请仅绑定自有账号',
-    actionLabel: '一键授权登录',
-    emptyHint: '暂未绑定网页会话账号，点击右上角一键授权登录',
-  },
-  {
-    provider: 'copilot',
-    icon: 'GH',
-    iconClass: 'bg-brand-github/15 text-brand-github',
-    title: 'GitHub Copilot 订阅管理',
-    subtitle: 'GitHub 设备码授权绑定 Copilot 订阅额度（copilot-* 模型族，JWT 短效凭证自动重铸）。注意：AI Credits 按 token 计费，agentic 大上下文消耗快，建议在 GitHub 侧设置 spending limit',
-    actionLabel: 'GitHub 设备码授权',
-    emptyHint: '暂未绑定 Copilot 账号，点击右上角 GitHub 设备码授权',
-  },
-];
-
-const visiblePlatforms=computed(()=>platforms.filter(p=>!p.hidden).sort((a,b)=>
-  Number(getAccounts(b.provider).length>0)-Number(getAccounts(a.provider).length>0)
-));
-
-function openDialog(provider) {
-  // 网页会话通道两种导入方式都有：一键 OAuth（推荐）与 token 粘贴（次级按钮）
-  if (provider === 'chatgpt-web' && webImportMode.value === 'token') {
-    showWebImportModal.value = true;
-    return;
-  }
-  currentProvider.value = provider;
-  showOAuthModal.value = true;
+const now = ref(Date.now());
+let timer;
+onMounted(() => { timer = setInterval(() => { now.value = Date.now(); }, 30000); });
+onUnmounted(() => clearInterval(timer));
+const formatter = new Intl.DateTimeFormat('zh-CN',{ month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false });
+const dateTime = time => formatter.format(time);
+const remaining = used => Number((100 - used).toFixed(2));
+const duplicateLabel = account => accounts.value.some(row => row.id !== account.id &&
+  row.address === account.address && row.workspace === account.workspace);
+function windowLabel(minutes,index) {
+  if (!minutes) return '窗口 ' + (index + 1) + ' ';
+  if (minutes === 10080) return '每周';
+  if (minutes % 1440 === 0) return minutes / 1440 + ' 天';
+  if (minutes % 60 === 0) return minutes / 60 + ' 小时';
+  return minutes + ' 分钟';
 }
-
-function getAccounts(provider) {
-  return accounts.value.filter((a) => a.provider === provider);
-}
-
-function statusMeta(acc) {
-  // auth_expired：凭据被上游吊销（401），不会自动恢复，需重新授权（后端 markAuthExpired 标记）
-  if (acc.status === 'auth_expired' || acc.status === 'expired') return { type: 'danger', label: '登录过期（需重新授权）' };
-  if (acc.provider === 'openai') {
-    const limits=quotaData[acc.id]?.ok ? quotaData[acc.id] : acc.metadata?.rateLimits;
-    if ([limits?.fiveHour,limits?.weekly].some(w=>w?.usedPercent>=100 && w.resetsAt>Date.now())) {
-      return {type:'warning',label:'额度用尽 · 暂停分配'};
-    }
-  }
-  if (acc.status === 'cooldown') return { type: 'warning', label: '额度受限（稍后自动恢复）' };
-  // suspect：连续网络/服务错误后的自动退避（60 秒起步翻倍，最长 30 分钟），到期自动恢复
-  if (acc.status === 'suspect') return { type: 'warning', label: '观察中（退避恢复）' };
-  if (acc.status !== 'active' || acc.hasCredentials === false) return { type: 'info', label: '暂不可用' };
-  return { type: 'success', label: '可用' };
-}
-
-const expiredAccounts = computed(() =>
-  accounts.value.filter((a) =>
-    (a.status === 'auth_expired' || a.status === 'expired')
-    // Claude 平台订阅已暂时隐藏（账号被封无法测试），过期提醒一并屏蔽
-    && a.provider !== 'claude'),
-);
-
-// ---- 账号真实额度（ChatGPT=上游 rate_limits；谷歌=本地计数） ----
-// 点「刷新」= force 真探测（跳过缓存直打上游，60s 节流）；首屏自动拉取走缓存秒回。
-const quotaData = reactive({});
-const quotaLoading = reactive({});
-async function loadQuota(acc, { force = false } = {}) {
-  if (quotaLoading[acc.id]) return;
-  quotaLoading[acc.id] = true;
-  try {
-    const res = await getAccountQuota(acc.id, { force });
-    quotaData[acc.id] = res || { ok: false, error: '无响应' };
-  } catch (err) {
-    const message = err.response?.data?.error?.message || err.message || '拉取失败';
-    quotaData[acc.id] = { ok: false, error: message };
-    if (force && err.response?.status === 429) ElMessage.warning(message);
-  } finally {
-    quotaLoading[acc.id] = false;
-  }
-}
-function quotaRowLabel(row) {
-  if (!row) return '额度';
-  const minutes = Number(row.windowMinutes) || 0;
-  if (minutes === 300) return '5 小时额度';
-  if (minutes === 10080 || minutes >= 10000) return '周额度';
-  if (minutes >= 60) return `${Math.round(minutes / 60)} 小时窗口`;
-  return `${minutes} 分钟窗口`;
-}
-function quotaBarColor(percent) {
-  if (percent == null) return 'var(--text-secondary)';
-  if (percent >= 90) return 'var(--danger)';
-  if (percent >= 70) return 'var(--warning)';
-  return 'var(--accent-primary)';
-}
-// Copilot 快照行：legacy 三类（chat/completions/premium_interactions）的人类可读标签
-function copilotSnapshotLabel(key) {
-  const labels = {
-    chat: '对话额度',
-    completions: '补全额度',
-    premium_interactions: 'Premium 额度',
-  };
-  return labels[key] || key;
-}
-function copilotUsedPercent(row) {
-  const remaining = Number(row?.percent_remaining);
-  if (!Number.isFinite(remaining)) return 0;
-  return Math.max(0, Math.min(100, Math.round((100 - remaining) * 10) / 10));
-}
-function loadAllQuotasFor(provider) {
-  for (const acc of accounts.value.filter((a) => a.provider === provider)) {
-    loadQuota(acc);
-  }
-}
-
-function formatQuotaReset(ts) {
-  if (!ts) return '';
-  return new Date(Number(ts)).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
-}
-
-// 用账号凭据真实测试指定模型（参考开源方案：选模型 → 真实请求上游生成最小响应）
-// 结果显示按「账号+模型」独立存 map，避免多账号并发测试互相覆盖。
-const modelTestResults = reactive({});
-// 每个「账号+模型」独立的进行中标记：支持并发测试各自转圈，不互相打断
-const testingModels = reactive(new Set());
-
-async function handleTestModel(acc, model) {
-  const key = `${acc.id}/${model}`;
-  testingModels.add(key);
-  delete modelTestResults[key];
-  try {
-    const res = await testAccountModel(acc.provider, acc.id, model);
-    modelTestResults[key] = res || { ok: false, error: '无响应', note: '' };
-  } catch (err) {
-    modelTestResults[key] = {
-      ok: false,
-      error: err.response?.data?.error?.message || err.message || '测试失败',
-      note: '',
-    };
-  } finally {
-    testingModels.delete(key);
-  }
-}
-
-// 复制模型 ID（http 环境下 clipboard API 可能不可用，execCommand 兜底）
-// chatgpt-web 通道的可调用模型 ID 带 web- 前缀（路由按 ^web-(.+)$ 导流并还原上游
-// slug）；展示/复制用可调用 ID，逐模型「测试」仍传原始 slug（账号直连，不经路由）
-function apiModelId(acc, name) {
-  return acc.provider === 'chatgpt-web' ? `web-${name}` : name;
-}
-async function copyModelId(name) {
-  let copied = false;
-  try {
-    await navigator.clipboard.writeText(name);
-    copied = true;
-  } catch { /* 走 execCommand 兜底 */ }
-  if (!copied) {
-    try {
-      const input = document.createElement('textarea');
-      input.value = name;
-      input.style.position = 'fixed';
-      input.style.opacity = '0';
-      document.body.appendChild(input);
-      input.select();
-      copied = document.execCommand('copy');
-      document.body.removeChild(input);
-    } catch { /* 复制失败提示 */ }
-  }
-  if (copied) ElMessage.success(`已复制模型 ID：${name}`);
-  else ElMessage.warning(`复制失败，模型 ID：${name}`);
-}
-
-// 额度消耗顺序：显示账号显式优先级（未设置显示空 = 自动按套餐）
-function accountPriorityValue(acc) {
-  const raw = acc.metadata?.priority;
-  const num = Number(raw);
-  return (raw !== undefined && raw !== null && raw !== '' && Number.isFinite(num)) ? num : undefined;
-}
-const savingPriorityId = ref('');
-const proxyEdit = reactive({});
-const proxySavingId = ref('');
-
-function initProxyEdit(acc) {
-  // 回显已有代理到编辑器（分字段或链接粘贴由组件解析）；未启用时回直连态
-  proxyEdit[acc.id] = { mode: acc.proxy?.enabled ? 'custom' : 'direct', url: acc.proxy?.url || '' };
-}
-
-async function handleSetProxy(acc) {
-  // ProxyConfigEditor 输出 {mode:'custom', url:'按协议构造的链接'}
-  const edited = proxyEdit[acc.id] || {};
-  const url = String(edited.url || '').trim();
-  const enabled = url !== '';
-  if (enabled && !/^(http|socks5|ss|trojan|vless):\/\//.test(url)) {
-    ElMessage.warning('代理链接需以 http:// / socks5:// / ss:// / trojan:// / vless:// 开头');
-    return;
-  }
-  proxySavingId.value = acc.id;
-  try {
-    const res = await setAccountProxy(acc.id, enabled, url);
-    if (acc) acc.proxy = res.proxy;
-    ElMessage.success(res.message || '已更新账号代理');
-  } catch (err) {
-    ElMessage.error(err.response?.data?.error?.message || err.message || '更新代理失败');
-  } finally {
-    proxySavingId.value = '';
-  }
-}
-
-async function handleSetPriority(acc, value) {
-  const priority = (value === undefined || value === null) ? null : Number(value);
-  savingPriorityId.value = acc.id;
-  try {
-    const res = await setAccountPriority(acc.id, priority);
-    if (acc.metadata) acc.metadata.priority = priority === null ? undefined : priority;
-    ElMessage.success(res.message || '已更新额度消耗顺序');
-  } catch { /* 错误提示由请求拦截器统一处理 */ } finally {
-    savingPriorityId.value = '';
-  }
-}
-
-async function handleFetchModels(acc) {
-  fetchingModelsId.value = acc.id;
-  try {
-    const res = await fetchAccountModels(acc.provider, acc.id);
-    fetchedModels[acc.id] = res.models || [];
-    fetchedModelSource[acc.id] = res.source || 'upstream';
-    // 入库告警（目录池损坏/revision 冲突等）：清单已回显但没进目录池，必须让用户知道
-    if (res.syncWarning) {
-      ElMessage.warning(`已拉取 ${fetchedModels[acc.id].length} 个模型，但入库未完成：${res.syncWarning}`);
-    } else {
-      ElMessage.success(`已拉取 ${fetchedModels[acc.id].length} 个可用模型（${res.source === 'builtin' ? '内置清单' : '上游实时'}）${res.addedSlugs?.length ? `，新增入库 ${res.addedSlugs.length} 个` : ''}`);
-    }
-  } catch { /* 错误提示由请求拦截器统一处理 */ } finally {
-    fetchingModelsId.value = null;
-  }
-}
-
-// 谷歌订阅一键接入：拉取订阅模型 → 建 platform:'google' 专属通道 + 模型入桌面目录
-const googleSetupLoading = ref(false);
-async function handleGoogleSetup() {
-  googleSetupLoading.value = true;
-  try {
-    const res = await setupGoogleChannel();
-    ElMessage.success(res.message || `已接入谷歌订阅通道（新增 ${res.addedModels} 个模型）`);
-  } catch { /* 错误提示由请求拦截器统一处理 */ } finally {
-    googleSetupLoading.value = false;
-  }
-}
-
-async function handleDelete(acc) {
-  try {
-    await ElMessageBox.confirm(`确定删除账号「${acc.alias}」吗？该操作不可恢复。`, '删除账号', {
-      confirmButtonText: '删除',
-      cancelButtonText: '取消',
-      type: 'warning',
-    });
-  } catch { return; }
-  try {
-    await deleteAccount(acc.id);
-    delete fetchedModels[acc.id];
-    ElMessage.success('账号已删除');
-    await loadAllAccounts();
-  } catch { /* 错误提示由请求拦截器统一处理 */ }
-}
-
-async function loadAllAccounts() {
-  loading.value = true;
-  loadError.value = '';
-  try {
-    // 错误态由 AsyncContainer 呈现，跳过全局 toast
-    const res = await listAccounts({ skipGlobalError: true });
-    accounts.value = res.accounts || [];
-  } catch (err) {
-    loadError.value = err.response?.data?.error?.message || err.message || '请求失败';
-  } finally {
-    loading.value = false;
-  }
-}
-
-onMounted(() => {
-  loadAllAccounts();
-  // ChatGPT 账号自动拉取一次真实额度（谷歌等点击刷新即可）；
-  // chatgpt-web 模板只消费本地周计数、不消费 quotaData，不再对其发起无效拉取；
-  // Copilot 快照拉取走 api.github.com（与代理无关），同样首屏自动加载
-  setTimeout(() => loadAllQuotasFor('openai'), 800);
-  setTimeout(() => loadAllQuotasFor('copilot'), 1200);
-});
 </script>
 
 <style scoped>
-/* 卡片配色由 main.css 的 EP 变量统一接管；账号条目底色引用 Token */
-.platform-card :deep(.el-card__header) {
-  padding: 1rem 1.25rem;
-}
-.platform-card :deep(.el-card__body) {
-  padding: 1.25rem;
-}
-/* 平台字母徽标：统一尺寸/圆角/字重，颜色来自 brand Token 类 */
-.platform-badge {
-  width: 2.25rem;
-  height: 2.25rem;
-  flex-shrink: 0;
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.9rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
-.account-item {
-  padding: 1rem 1.25rem;
-  background-color: rgb(var(--bg-surface-2-rgb) / 0.55);
-  border: 1px solid var(--border-muted);
-  border-radius: 10px;
-  transition: border-color 0.2s ease;
-}
-.account-item:hover {
-  border-color: var(--border-strong);
-}
-/* 额度双进度条行 */
-.quota-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.375rem;
-}
-.quota-label {
-  font-size: 0.72rem;
-  color: var(--text-secondary);
-  width: 4.25rem;
-  flex-shrink: 0;
-}
-.quota-value {
-  font-size: 0.72rem;
-  color: var(--text-primary);
-  white-space: nowrap;
-}
-/* 空状态：虚线框引导，替代裸文字 */
-.empty-hint {
-  padding: 1.5rem;
-  border: 1px dashed var(--border-default);
-  border-radius: 10px;
-  text-align: center;
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-}
-/* 可用模型清单行：显示名 + 可复制模型 ID + 测试（参考开源方案） */
-.account-model-row {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  padding: 0.375rem 0.5rem;
-  border: 1px solid var(--border-muted);
-  border-radius: 8px;
-  min-width: 0;
-  transition: border-color 0.15s, background-color 0.15s;
-}
-.account-model-row:hover {
-  border-color: var(--el-color-primary);
-  background: var(--surface-2, rgba(127, 127, 127, 0.05));
-}
-.account-model-id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.68rem;
-  color: var(--text-secondary);
-  cursor: copy;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-.account-model-id:hover {
-  color: var(--el-color-primary);
-}
-
-@media (max-width: 767.98px) {
-  .platform-card :deep(.el-card__header),
-  .platform-card :deep(.el-card__body) {
-    padding: 0.875rem 1rem;
-  }
-  .account-item {
-    padding: 0.875rem 1rem;
-  }
+.subscriptions-page,.details { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
+.toolbar,.account-head,.actions,h2,h3,h4,.quota-label,.authorizing,.foot { display:flex; align-items:center; gap:8px; }
+.toolbar,.account-head,.quota-label { justify-content:space-between; gap:16px; }
+.toolbar,.account-head,h3,h4,.actions { flex-wrap:wrap; }
+.toolbar { margin-bottom:4px; }
+h2,h3,h4 { font-weight:600; color:var(--text-primary); line-height:1.5; overflow-wrap:anywhere; }
+h2 { font-size:18px; }
+h2 span { padding:0 8px; border-radius:8px; background:var(--bg-surface-2); color:var(--text-regular); }
+h3 { font-size:16px; }
+h3 span,h4 span,h2 span { font-size:13px; font-weight:500; color:var(--text-secondary); }
+h4 { gap:16px; font-size:14px; }
+p,.quota-label { font-size:13px; color:var(--text-secondary); line-height:1.6; }
+.toolbar p,.identity p,.authorizing p { margin-top:4px; }
+.authorizing { background:var(--bg-surface); border:1px solid var(--border-default); padding:16px 20px; border-radius:12px; gap:16px; }
+.authorizing > .el-icon { color:var(--accent-primary); font-size:20px; }
+.authorizing .el-button { margin-left:auto; }
+.actions .el-button { margin:0; }
+.el-button .el-icon { margin-right:6px; }
+.quota-group + .quota-group { padding-top:16px; border-top:1px solid var(--border-muted); }
+.windows { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,248px),1fr)); gap:16px 32px; }
+.quota-window { margin-top:8px; display:grid; gap:8px; }
+.quota-label { color:var(--text-regular); }
+.quota-label strong { font-size:20px; font-weight:600; color:var(--accent-primary); }
+.quota-window :deep(.el-progress-bar__outer) { background:var(--bg-surface-2); }
+.quota-label .warning,.warning { color:var(--warning-text); }
+.foot { font-size:12px; }
+@media(prefers-reduced-motion:reduce) {
+  .authorizing .is-loading { animation:none; }
+  .quota-window :deep(.el-progress-bar__inner) { transition:none; }
 }
 </style>

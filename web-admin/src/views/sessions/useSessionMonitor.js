@@ -2,8 +2,16 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { useStoredFlag } from '../../composables/useStoredFlag.js';
 import request from '../../api/request.js';
 
-export const providerName=id=>({'codex-router':'Codex Router',openai:'OpenAI 直连',other:'其他提供商'})[id] || '待确认';
-export const running = r => r?.status === 'inProgress' || r?.pending > 0;
+export function providerName(id) {
+  if (id === 'openai') return 'OpenAI';
+  if (id === 'codex-router') return '旧版会话';
+  if (id?.startsWith('direct-bailian-')) return '通义百炼';
+  if (id?.startsWith('direct-deepseek-')) return 'DeepSeek';
+  if (id?.startsWith('direct-mimo-plan-')) return 'MiMo Token Plan';
+  if (id?.startsWith('direct-mimo-')) return 'MiMo 按量付费';
+  return id?.replace(/^direct-(.+)-[a-f0-9]{16}$/, '$1') || '未识别提供商';
+}
+export const running = r => r?.status === 'inProgress';
 export const formatted = value => Number.isFinite(value) ? value.toLocaleString('en-US') : '—';
 const modelLabels = new Map([
   ['deepseek-v4-pro', 'DeepSeek V4 Pro'], ['deepseek-flash', 'DeepSeek Flash'],
@@ -12,10 +20,7 @@ const modelLabels = new Map([
 ]);
 export const pretty = name => modelLabels.get(name)
   || name?.replace(/^gpt-(\d+(?:\.\d+)?)-([a-z])/i, (_,n,c) => 'GPT-'+n+' '+c.toUpperCase()) || '未知模型';
-export const modelKind = slug => slug.startsWith('gpt-') ? 'chatgpt' : slug.startsWith('deepseek-') ? 'deepseek'
-  : slug.startsWith('mimo-') ? 'mimo' : 'unknown';
-// Router 会话空闲时由看板保存 routeModel；请求运行中优先展示真实转发模型。
-export const chosen = r => r?.request?.sent || r?.routeModel || r?.observed || r?.request?.model || r?.selected;
+export const chosen = r => r?.observed || r?.selected;
 export const clock = ms => ms ? new Date(ms).toLocaleTimeString('zh-CN',{hour12:false}) : '—';
 export function duration(ms) {
   if (!Number.isFinite(ms) || ms < 0) return '—';
@@ -23,25 +28,19 @@ export function duration(ms) {
   return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(pad).join(':');
 }
 export function status(r) {
-  return r?.pending ? '转发中' : ({ inProgress:'进行中', completed:'已完成', failed:'失败',
+  return ({ inProgress:'进行中', completed:'已完成', failed:'失败',
     interrupted:'已中断', stale:'待确认' })[r?.status] || '未知';
 }
-export function result(r) {
-  const label = { running:'进行中', ok:'成功', disconnected:'已断开', error:'失败' }[r.status] || '未知';
-  return label+(r.upstreamStatus ? ' · '+r.upstreamStatus : '');
-}
-export const didSwitch=q=>!!q?.node && !!q.sent && (q.priorNodes?.some(code=>code!==q.node)
-  || !!q.preferredNode && q.preferredNode!==q.node);
 export function useSessionMonitor() {
   const snapshot = shallowRef(null);
   const busy=ref(false), failed=ref(false), paused=ref(false), visible=ref(!document.hidden);
+  const limit=ref(80);
+  function moreHistory() { limit.value=Math.min(2000,limit.value*2); load(); }
   const hidden=useStoredFlag('monitor-hide'), pin=ref(''), filter=ref(''), onlyLive=ref(false);
   const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
   const still=ref(reduced.matches), now=ref(Date.now());
   const rows=computed(()=>snapshot.value?.rows || []);
   const active=computed(()=>rows.value.filter(running));
-  const nodes=computed(()=>snapshot.value?.nodes || []);
-  const requests=computed(()=>snapshot.value?.recent || []);
   const focus=computed(()=>rows.value.find(r=>r.id===pin.value) || active.value[0] || rows.value[0]);
   const detail=computed(()=>snapshot.value?.detail?.id === focus.value?.id ? snapshot.value?.detail : null);
   const current=computed(()=>!failed.value && !paused.value && !!snapshot.value);
@@ -52,18 +51,9 @@ export function useSessionMonitor() {
   const label=r => hidden.value || !r?.name ? '会话 '+(r?.id.slice(-6).toUpperCase() || '—') : r.name;
   const stamp=ms=>!ms?'—':new Date(ms).toDateString()===new Date(at.value).toDateString()
     ?clock(ms).slice(0,5):new Date(ms).toLocaleDateString('zh-CN',{month:'2-digit',day:'2-digit'});
-  const hubLabel=n=>hidden.value ? '节点 '+n.code.slice(-4).toUpperCase() : n.label;
   function route(r) {
-    const q=r.request;
-    if (!q) {
-      if (r.provider==='openai') return { type:'direct', channel:'OpenAI 直连', label:'', confirmed:!!r.observed };
-      return {type:'unknown', channel:r.provider==='codex-router' ? 'Codex Router' : (r.provider || '未识别'), label:'节点待确认', confirmed:false};
-    }
-    const node=nodes.value.find(n=>n.code===q.node);
-    const type=node?.kind || (q.target==='chatgpt-subscription' ? 'chatgpt' : q.target==='deepseek-chat' ? 'deepseek' : 'unknown');
-    const channel=({ chatgpt:'Router · ChatGPT 订阅', deepseek:'Router · DeepSeek API', mimo:'Router · MiMo Token Plan' })[type] || q.target || '等待分配';
-    const name=node ? hubLabel(node) : q.node ? '节点 '+q.node.slice(-4).toUpperCase() : !q.sent ? (q.status==='running'?'待转发':'未转发') : '';
-    return {type, channel, label:name, confirmed:!!q.sent};
+    return { type:r.provider==='codex-router'?'unknown':'direct', channel:providerName(r.provider),
+      label:r.observed?'请求记录':r.selected?'会话选模':'暂无记录', confirmed:!!r.observed };
   }
   const list=computed(()=> {
     const q=filter.value.trim().toLowerCase();
@@ -77,10 +67,10 @@ export function useSessionMonitor() {
     busy.value=true;
     const selected=pin.value;
     try {
-      const data=await request.get('/live-sessions?details=active'+(selected ? '&focus='+selected : ''), {
-        headers:{ 'X-Router-Monitor':'1' }, timeout:5000, skipGlobalError:true,
+      const data=await request.get('/live-sessions?details=active&limit='+limit.value+(selected ? '&focus='+selected : ''), {
+        headers:{ 'X-Router-Monitor':'1' }, timeout:14500, skipGlobalError:true,
       });
-      if (!Array.isArray(data?.rows) || !Array.isArray(data?.recent)) throw Error('monitor');
+      if (!Array.isArray(data?.rows)) throw Error('monitor');
       if(disposed) return;
       snapshot.value=data;
       if (selected === pin.value && selected && !data.rows.some(r=>r.id===selected)) pin.value='';
@@ -108,6 +98,6 @@ export function useSessionMonitor() {
     disposed=true; clearInterval(timer);clearInterval(ticker);
     document.removeEventListener('visibilitychange',onVisibility);reduced.removeEventListener('change',onMotion);
   });
-  return {snapshot, busy, failed, paused, hidden, pin, filter, onlyLive, rows, active, nodes, requests,
-    focus, detail, motion, total, at, timeFor, label, stamp, hubLabel, route, list, load, toggle, select};
+  return {snapshot, busy, failed, paused, hidden, pin, filter, onlyLive, rows, active,
+    focus, detail, motion, total, at, timeFor, label, stamp, route, list, load, toggle, select, moreHistory};
 }

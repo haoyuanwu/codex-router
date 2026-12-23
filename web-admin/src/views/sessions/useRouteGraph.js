@@ -1,38 +1,28 @@
 import { computed, ref, onBeforeUnmount, watch } from 'vue';
 import { pretty } from './useSessionMonitor.js';
 
-// A selected model alone does not identify an account or a network event.
+// A configured provider can be shown even when the client omits request spans.
+// Motion is strictly driven by timestamps observed in the local indexes.
 export function transfers(row, route) {
-  if(row.request) return [row.request,...(row.parallel || [])].map(q=>{
-    const info=route({request:q});
-    return {
-      id:q.id, code:q.sent ? q.node : '', type:info.type, name:info.label,
-      slug:q.sent||q.model, proxy:q.proxy===true, sent:q.dispatchedAt,
-      reply:q.lastReplyAt || q.replyAt, attempts:q.attempts, status:q.status,
-    };
-  });
-  if(row.provider!=='openai' || !row.observed) return [];
-  return [{id:row.id,code:'direct', type:'direct', name:'OpenAI 直连',
-    slug:row.observed, sent:row.observedAt, reply:row.feedbackAt}];
+  if (!row.provider || row.provider === 'codex-router') return [];
+  const info = route(row);
+  return [{ id:row.id, code:row.provider, type:'direct', name:info.channel,
+    slug:row.observed || row.selected, sent:row.observedAt, reply:row.feedbackAt }];
 }
 
-export const kindName={chatgpt:'ChatGPT',deepseek:'DeepSeek API',mimo:'MiMo Token Plan',direct:'OpenAI 直连'};
-export const stateName={ready:'可用',exhausted:'额度用尽',cooldown:'冷却中',disabled:'不可用',unknown:'未确认'};
-export const percent=n=>Number.isFinite(n) ? Math.round(n)+'%' : '—';
-export function graphNodes(cards, roster) {
-  const nodes=new Map(roster.map(n=>[n.code,{...n, active:[]}]));
-  for(const card of cards) {
-    for(const link of card.links) {
-      if(!link.code) continue;
-      if(!nodes.has(link.code)) nodes.set(link.code,{
-        code:link.code,kind:link.type,name:link.name,status:'unknown',models:[],active:[],
+export function graphNodes(cards) {
+  const nodes = new Map();
+  for (const card of cards) {
+    for (const link of card.links) {
+      if (!nodes.has(link.code)) nodes.set(link.code, {
+        code:link.code, kind:link.type, name:link.name, active:[],
       });
-      nodes.get(link.code).active.push({...link,session:card.id});
+      nodes.get(link.code).active.push({ ...link, session:card.id });
     }
   }
-  return [...nodes.values()].map(n=>{
-    const used=[...new Set(n.active.map(x=>x.slug).filter(Boolean))];
-    return {...n, used, display:used.length ? pretty(used[0])+(used.length>1?' +'+(used.length-1):'') : kindName[n.kind]};
+  return [...nodes.values()].map(n => {
+    const used = [...new Set(n.active.map(x=>x.slug).filter(Boolean))];
+    return { ...n, used, display:pretty(used[0]) + (used.length>1 ? ' +' + (used.length-1) : '') };
   });
 }
 
@@ -86,26 +76,16 @@ export function wires(cards, leaves, source, focus) {
       const childWire=!!link.collapsedFrom;
       if(!childWire && attached.has(node.code)) continue;
       attached.add(node.code);
-      const end=node.x-node.w/2, via=link.proxy;
+      const end=node.x-node.w/2;
       const siblings=links.filter(item=>item.collapsedFrom===r.id).length;
       const childIndex=childWire ? links.slice(0,index).filter(item=>item.collapsedFrom===r.id).length : 0;
       const lane=childWire ? (childIndex-(siblings-1)/2)*7 : 0;
       const startY=r.y+lane;
-      const branch=via?right+Math.min(48,(end-right)*.42):right;
-      const path=curve(branch,startY,end,node.y,via ? 'M'+right+','+startY+' H'+branch : undefined);
+      const path=curve(right,startY,end,node.y);
       const key=link.wire || (childWire
         ? r.id+'-'+(link.session || 'child')+'-'+link.code+'-'+index
         : r.id+'-'+link.code);
-      paths.push({key, session:r.id, transferSession:link.session || r.id, picked, color:link.collapsedFrom ? (byId.get(link.session)?.color || r.color) : r.color, path,
-        proxy:via && !paths.some(p=>p.session===r.id && p.proxy) ? {x:branch,y:r.y} : null});
-    }
-    // Only show a standby path for the same, supported model in a ready pool.
-    if(picked && r.live!==false && r.verified && r.type==='chatgpt') {
-      for(const n of leaves) {
-        if(!attached.has(n.code) && n.kind==='chatgpt' && n.status==='ready' && n.models.includes(r.links[0]?.slug)){
-          paths.unshift({key:r.id+'-standby-'+n.code,session:r.id,standby:true,color:r.color,path:curve(right,r.y,n.x-n.w/2,n.y)});
-        }
-      }
+      paths.push({key, session:r.id, transferSession:link.session || r.id, picked, color:link.collapsedFrom ? (byId.get(link.session)?.color || r.color) : r.color, path});
     }
   }
   return paths;
@@ -144,7 +124,7 @@ export function useTransfers(props) {
       last.set(key,{...past,sent:q.sent,reply:q.reply});
     }
     for(const key of last.keys()) if(!live.has(key)) last.delete(key);
-    const keys=new Set(links.filter(q=>q.code).flatMap(q=>[q.session,q.session+'-'+q.code]));
+    const keys=new Set(links.filter(q=>q.code).flatMap(q=>[q.anchor || q.session,q.wire || q.session+'-'+q.code]));
     active.value=active.value.filter(p=>keys.has(p.wire) && p.until>now).slice(-120);
   },{immediate:true});
   onBeforeUnmount(()=>last.clear());

@@ -1,7 +1,7 @@
 // Group the chart, period totals and drill-down rows from the same source.
 export const toolLabels = {command:'命令',mcp:'MCP',files:'文件修改',search:'联网搜索',media:'图像',other:'其他工具'};
 export const turnLabels = {completed:'已完成',interrupted:'已中断',failed:'失败',other:'其他状态'};
-export const totals = (items,key) => items.reduce((n,i)=>n+(i[key] || 0),0);
+export const totals = (items,key) => items.some(i=>i[key]===null) ? null : items.reduce((n,i)=>n+(i[key] || 0),0);
 const sumColumns = (items,columns) => Object.fromEntries(columns.map(k=>[k,totals(items,k)]));
 const modelFields = ['tokens','input','output','cached','reasoning','calls'];
 const sessionFields = ['tools','turns','completed','failed','interrupted','timed','duration'];
@@ -61,7 +61,7 @@ function groupModels(rows) {
     targets:[...new Set(parts.map(p=>p.target))], last:Math.max(...parts.map(p=>p.last)),
   })).sort((a,b)=>b.tokens-a.tokens || b.calls-a.calls || a.model.localeCompare(b.model));
 }
-function routerReport(data,filter,bucket,metric){
+function modelReport(data,filter,bucket,metric){
   const {rows,buckets}=data;
   const models=groupModels(rows);
   const colors=new Map(models.map(({model},i)=>[model,i%6]));
@@ -97,7 +97,7 @@ function sessionReport(data,filter,bucket,metric){
 }
 export function summarize(data,filter='',bucket='',metric=''){
   if(!data) return null;
-  return data.scope==='sessions' ? sessionReport(data,filter,bucket,metric||'tools') : routerReport(data,filter,bucket,metric||'tokens');
+  return data.scope==='sessions' ? sessionReport(data,filter,bucket,metric||'tools') : modelReport(data,filter,bucket,metric||'tokens');
 }
 
 export function csv(rows){

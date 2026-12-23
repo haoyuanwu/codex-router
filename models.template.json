@@ -3,7 +3,7 @@
     {
       "slug": "deepseek-v4-flash",
       "display_name": "DeepSeek-V4-Flash",
-      "description": "DeepSeek V4 Flash via local router (vision relay enabled).",
+      "description": "DeepSeek-V4-Flash",
       "visibility": "list",
       "supported_in_api": true,
       "priority": 10,
@@ -43,7 +43,7 @@
     {
       "slug": "qwen3.8-max",
       "display_name": "Qwen3.8-Max",
-      "description": "Qwen3.8-Max via local router (native vision).",
+      "description": "Qwen3.8-Max",
       "visibility": "list",
       "supported_in_api": true,
       "priority": 11,

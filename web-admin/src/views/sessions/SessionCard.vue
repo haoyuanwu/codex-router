@@ -12,24 +12,12 @@
           </span>
         </span>
         <span class="cell">
-          <span v-if="row.provider==='codex-router'"
-            class="model-link"
-            role="button"
-            tabindex="0"
-            :title="'点击选择厂商模型 · '+chosen(row)"
-            @click.stop="emit('choose-model', row.id)"
-            @keydown.enter.stop="emit('choose-model', row.id)"
-            @keydown.space.prevent.stop="emit('choose-model', row.id)"
-          ><strong>{{ pretty(chosen(row)) }}</strong></span>
-          <strong v-else :title="chosen(row)">{{ pretty(chosen(row)) }}</strong>
-          <small class="channel" :title="info.channel">{{ info.channel }}</small>
+          <strong :title="chosen(row)">{{ pretty(chosen(row)) }}</strong>
+          <small class="channel" :title="row.provider">{{ info.channel }} · {{ info.label }}</small>
         </span>
         <span class="cell actual-node">
-          <strong :title="nodeName">{{ nodeName }}</strong>
-          <small v-if="didSwitch(row.request)" class="switched"><el-icon><Switch/></el-icon>已自动换号</small>
-          <small v-else-if="info.type==='direct'">{{ info.confirmed?'官方直连':'仅选模记录' }}</small>
-          <small v-else-if="row.request?.sent">{{ row.request?.proxy ? '经网络代理' : '已转发' }}<span v-if="nodeCode && !hidden" class="sid">#{{ nodeCode }}</span></small>
-          <small v-else>{{ row.request?.status==='error' ? '未转发' : '等待转发记录' }}</small>
+          <strong>{{ formatted(row.tokens) }}</strong>
+          <small>会话累计 Token</small>
         </span>
         <span class="cell timer">
           <time>{{ elapsed }}</time>
@@ -45,19 +33,17 @@
             <el-icon><Back/></el-icon>父会话 <b>{{ origin }}</b>
           </button>
           <small v-else-if="row.isBranch" class="origin">父会话不在当前索引中</small>
-          <div class="detail-head">
-            <div class="routing">
-            <AccountChooser v-if="canChoose" :row="row" :nodes="nodes" :hidden="hidden" :offline="offline"
-              @pin="emit('pin', row.id)" @refresh="emit('refresh')"/>
-              <small v-if="info.type==='direct'" title="如需使用订阅池，请在 Codex Router 下新建会话。">桌面登录账号 · 不自动换号</small>
-              <small v-else-if="info.type==='chatgpt'" :class="{switched:didSwitch(row.request)}">{{ switchNote }}</small>
-              <small v-else-if="info.type==='deepseek'">DeepSeek API</small>
-              <small v-else-if="info.type==='mimo'">MiMo Token Plan · {{ row.request.target }}</small>
-              <small v-if="row.parallel?.length">并行 {{ row.pending }} 条请求</small>
+          <div class="model-usage">
+            <header><b>分模型用量</b><span>按本机会话记录统计</span></header>
+            <div v-for="item in detail?.usage" :key="item.model" class="model-line">
+              <strong :title="item.model">{{ pretty(item.model) }}</strong>
+              <span>输入 {{ formatted(item.input) }}</span>
+              <span>输出 {{ formatted(item.output) }}</span>
+              <b>{{ formatted(item.tokens) }} Token</b>
             </div>
-            <button v-if="row.provider==='codex-router' || row.request" type="button" class="request-link" @click="emit('log',row.id)">
-              <el-icon><List/></el-icon>路由记录<span v-if="row.calls"> · 本轮 {{ row.calls }} 次</span><el-icon><ArrowRight/></el-icon>
-            </button>
+            <p v-if="row.provider==='codex-router'">旧版会话请查看历史用量。继续工作请新建直连会话。</p>
+            <p v-else-if="!detail?.usage?.length">暂无可归属到具体模型的 Token 记录。</p>
+            <p v-else-if="detail?.partial">部分记录的累计值不连续，仅列出能确认的用量。</p>
           </div>
           <div class="facts">
             <div class="fact" title="本会话中记录的工具调用次数">
@@ -103,27 +89,16 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue';
-import { chosen, pretty, running, status, formatted, didSwitch } from './useSessionMonitor.js';
-import AccountChooser from './AccountChooser.vue';
+import { chosen, pretty, running, status, formatted } from './useSessionMonitor.js';
 const props = defineProps({
   row: { type:Object, required:true }, name:String, detail:Object, elapsed:String, info:Object, color:String,
-  selected:Boolean, open:Boolean, nodes:Array, canChoose:Boolean, hidden:Boolean, offline:Boolean,
+  selected:Boolean, open:Boolean,
   branchLabel:String, origin:String,
 });
-const emit=defineEmits(['pin','toggle','log','refresh','origin','choose-model']);
+const emit=defineEmits(['toggle','origin']);
 const rendered=ref(false);
 watch(()=>props.open,open=>{if(open) rendered.value=true;},{immediate:true});
 const highlight=ref('');
-const nodeCode=computed(()=>props.row.request?.node?.slice(-4).toUpperCase());
-const nodeName=computed(()=>props.info.type==='direct' ? '桌面登录账号' : props.info.label || (nodeCode.value?'节点 '+nodeCode.value:'节点待确认'));
-const switchNote=computed(()=>{
-  const r=props.row,q=r?.request;
-  if(didSwitch(q)) return '已自动换号';
-  if(q && (q.preferredNode || '')!==(r.preferredNode || '')) return '新设置下次生效';
-  if(!q?.node || !q.sent) return '订阅池';
-  const ready=props.nodes.filter(n=>n.kind==='chatgpt' && n.status==='ready' && n.code!==q.node && n.models?.includes(q.sent)).length;
-  return ready ? '可自动换号 · '+ready+' 个备用' : '暂无同模型备用';
-});
 const categories=[
   ['command','命令','#73ddcd'],['mcp','MCP','#a99afa'],['files','文件','#70c8f5'],
   ['search','搜索','#ec91b0'],['media','图像','#f4b870'],['other','其他','#abbfce'],
@@ -135,6 +110,18 @@ const parts=computed(()=>categories.flatMap(([key,name,color])=>{
 </script>
 
 <style scoped>
+.model-usage { display:grid; gap:10px; padding-bottom:14px; color:var(--sub); font-size:13px; }
+.model-usage header { display:flex; align-items:center; gap:12px; font-size:12px; }
+.model-usage header b { color:var(--ink); font-size:14px; }
+.model-line { display:grid; grid-template-columns:minmax(0,1.4fr) repeat(3,minmax(120px,1fr)); gap:10px; align-items:baseline; }
+.model-line strong { color:var(--ink); text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+.model-line b { color:var(--ice); text-align:right; font-variant-numeric:tabular-nums; }
+@container (width < 740px) {
+  .model-line { grid-template-columns:1fr 1fr; }
+  .model-line b { grid-area:1 / 2; }
+  .model-line span:nth-child(3) { text-align:right; }
+}
+
 .details {
   border-radius:12px; border:1px solid #28443f; min-width:0;
   background:linear-gradient(110deg,#132c29,#102422 80%);
@@ -161,9 +148,6 @@ const parts=computed(()=>categories.flatMap(([key,name,color])=>{
 }
 .cell { min-width:0; display:flex; flex-direction:column; gap:6px; line-height:1.35; }
 .cell strong { display:block; font-size:14px; color:#dfefec; font-weight:540; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-.model-link { display:block; max-width:100%; border-radius:5px; cursor:pointer; }
-.model-link:hover strong,.model-link:focus-visible strong { color:var(--ice); text-decoration:underline; text-underline-offset:3px; }
-.model-link:focus-visible { outline:2px solid #7afcd7; outline-offset:2px; }
 .summary-name strong { font-size:15px; color:var(--ink); font-weight:600; }
 .cell small { white-space:nowrap; font-size:12px; gap:7px; line-height:16px; min-width:0; color:var(--sub); }
 .cell .channel { display:block; color:var(--tone); overflow:hidden; text-overflow:ellipsis; }
@@ -183,13 +167,6 @@ button.origin:hover b { text-decoration:underline; }
 .expanded .reveal { grid-template-rows:1fr; opacity:1; }
 .reveal-content { overflow:hidden; min-height:0; }
 .detail-body { margin-inline:clamp(14px,1.65cqw,30px); padding:12px 0 20px; border-top:1px solid #325049; }
-.detail-head { justify-content:space-between; flex-wrap:wrap; gap:8px 16px; min-height:34px; }
-.routing { min-width:0; flex-wrap:wrap; gap:8px 14px; }
-.routing small,.request-link { font-size:12px; color:#a7c8c2; }
-.request-link { margin-left:auto; padding:8px 0 8px 8px; gap:6px; border-radius:6px; }
-.request-link:hover { color:var(--ice); }
-.request-link .el-icon { font-size:15px; }
-.details .switched { color:#ffd18d; }
 .facts { display:grid; grid-template-columns:1.1fr 1.34fr .95fr 1fr; align-items:center; margin-top:clamp(14px,2.25vh,26px);
   animation:show-facts .25s ease-out; }
 @keyframes show-facts { from{transform:translateY(4px);opacity:.65} }

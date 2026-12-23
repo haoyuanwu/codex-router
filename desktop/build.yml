@@ -1,0 +1,62 @@
+appId: org.codexrouter.desktop
+productName: Codex Monitor
+asar: true
+directories:
+  output: release
+extraMetadata:
+  main: desktop/main.cjs
+files:
+  - desktop/main.cjs
+  - desktop/window.cjs
+  - desktop/preload.cjs
+  - desktop/assets/icon.png
+  - package.json
+  - '!**/._*'
+# 独立 Node 子进程复用 Electron 运行环境。精确列出允许分发的程序和模板。
+extraResources:
+  - from: .
+    to: monitor
+    filter:
+      - codex-router.mjs
+      - package.json
+      - LICENSE
+      - models.template.json
+      - lib/admin-api.mjs
+      - lib/chatgpt-client.mjs
+      - lib/chatgpt-quotas.mjs
+      - lib/admin-request-policy.mjs
+      - lib/codex-desktop-config.mjs
+      - lib/direct-config.mjs
+      - lib/direct-models.mjs
+      - lib/json-file-store.mjs
+      - lib/live-sessions.mjs
+      - lib/profile.mjs
+      - lib/session-events.mjs
+      - lib/session-forks.mjs
+      - lib/session-usage-worker.mjs
+      - lib/usage-reader.mjs
+      - lib/usage-stats.mjs
+      - lib/vendor-presets.mjs
+  - from: desktop/.build/web
+    to: monitor/web
+    filter:
+      - index.html
+      - panel-manifest.json
+      - assets/**/*
+      - '!**/._*'
+mac:
+  icon: desktop/assets/icon.png
+  category: public.app-category.developer-tools
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+win:
+  icon: desktop/assets/icon.png
+  target:
+    - target: nsis
+      arch: [x64, arm64]
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  deleteAppDataOnUninstall: false

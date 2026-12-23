@@ -1,0 +1,1 @@
+const o=window.codexMonitor;async function t(n){if(!o)throw new Error("请在桌面应用中操作。");const r=await n(o);if(!r||r.error)throw new Error((r==null?void 0:r.error)||"操作未完成，请重试。");return r}export{o as d,t as r};

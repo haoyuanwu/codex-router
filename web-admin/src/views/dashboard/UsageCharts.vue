@@ -70,7 +70,7 @@ const props=defineProps({ data:Object, report:Object, filter:String, bucket:Stri
 const emit=defineEmits(['metric','bucket','model']);
 const local=computed(()=>props.data.scope==='sessions');
 const choices=computed(()=>local.value?[{key:'tools',label:'工具调用'},{key:'turns',label:'会话轮次'}]
-  :[{key:'tokens',label:'Token'},{key:'calls',label:'调用次数'}]);
+  :[{key:'tokens',label:'Token'},{key:'calls',label:'用量记录'}]);
 const metricName=computed(()=>choices.value.find(x=>x.key===props.metric)?.label || '');
 const parts=computed(()=>props.report.parts);
 const sum=computed(()=>totals(parts.value,'value'));

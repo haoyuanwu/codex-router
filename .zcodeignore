@@ -21,9 +21,10 @@ models.json
 
 # OS
 .DS_Store
+._*
 Thumbs.db
 
-# �ܹ��������ļ�
+# 本机环境变量
 .env
 
 # 浏览器验收临时目录
@@ -32,18 +33,12 @@ Thumbs.db
 # 本地验证产物（Playwright 截图/脚本/日志）
 output/
 
-# 第三方依赖目录：默认不入库；例外——Cursor 内置网关（cursor2api，MIT）源码
-# 必须随仓库分发，否则开源用户 clone 后找不到网关、功能不可用。
-external/*
-!external/cursor2api/
-# cursor2api 自身的运行产物/依赖不入库
-external/cursor2api/node_modules/
-external/cursor2api/dist/
-external/cursor2api/*.log
-external/cursor2api/*.db
-external/cursor2api/.env
+# 运行时目录（含 desktop-menu.key 等本地密钥，绝不提交）
+.runtime/
 
 # 运行时数据库（SQLite：含账号凭据/API Key/通道密钥，绝不提交）
+# 用户运行时状态（Claude Desktop 暴露/别名/模型选项，审查 R4#22）
+claude-desktop.json
 data/
 *.db
 *.db-shm
@@ -93,33 +88,12 @@ scripts/.watchdog-state
 scripts/.watchdog-maintenance
 .freeze-test/
 
-# ===== ↑ 以上同步自 .gitignore（「从 .gitignore 同步」只重写以上部分）=====
-.git/
-.hg/
-.svn/
-bower_components/
-jspm_packages/
-__pycache__/
-site-packages/
-venv/
-coverage/
-htmlcov/
-lcov-report/
-cmakefiles/
-cmake-build-*/
-bazel-*/
-pods/
-deriveddata/
-storybook-static/
-playwright-report/
-test-results/
-allure-results/
-allure-report/
-cdk.out/
-*.egg-info/
-*.dist-info/
-eggs/
-pip-wheel-metadata/
-wheels/
-# ----- ↑ 以上为 ZCode 默认排除规则（自定义规则请写在本行下方，不会被同步/恢复改动）-----
-# 自定义规则写在下方（本行提示可删除）
+# 桌面端构建工具锁定版本，产物不进入仓库
+!/package-lock.json
+!/AGENTS.md
+*.key
+/direct/
+/config.json
+*.toml
+/desktop/.build/
+/release/
